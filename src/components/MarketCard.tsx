@@ -1,0 +1,91 @@
+import { Link } from "@tanstack/react-router";
+import { Clock, TrendingDown, TrendingUp, Users } from "lucide-react";
+import type { Market } from "@/lib/market-data";
+import { formatCents, formatUsd } from "@/lib/trading-math";
+
+interface MarketCardProps {
+  market: Market;
+}
+
+export function MarketCard({ market }: MarketCardProps) {
+  const yesPct = Math.round(market.yesPrice * 100);
+  const noPct = 100 - yesPct;
+  const positiveChange = market.change24h >= 0;
+
+  return (
+    <Link
+      to="/market/$id"
+      params={{ id: market.id }}
+      className="group flex flex-col justify-between rounded-xl border border-border bg-card p-4 transition-all hover:border-primary/60 hover:shadow-sm"
+    >
+      <div>
+        <div className="mb-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="rounded-md bg-secondary px-2 py-0.5 font-medium text-secondary-foreground">
+            {market.category}
+          </span>
+          <span
+            className={`tabular-num inline-flex items-center gap-0.5 font-medium ${
+              positiveChange ? "text-yes" : "text-no"
+            }`}
+          >
+            {positiveChange ? (
+              <TrendingUp className="h-3.5 w-3.5" />
+            ) : (
+              <TrendingDown className="h-3.5 w-3.5" />
+            )}
+            {positiveChange ? "+" : ""}
+            {market.change24h.toFixed(1)}%
+          </span>
+        </div>
+
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="line-clamp-2 text-[15px] leading-snug font-semibold text-foreground transition-colors group-hover:text-primary">
+            {market.title}
+          </h3>
+          <div className="shrink-0 text-right">
+            <div className="tabular-num text-xl leading-none font-bold text-foreground">
+              {yesPct}%
+            </div>
+            <div className="mt-1 text-[11px] text-muted-foreground">Yes 概率</div>
+          </div>
+        </div>
+
+        <div className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-no-soft">
+          <div
+            className="h-full rounded-full bg-yes transition-all duration-300"
+            style={{ width: `${yesPct}%` }}
+          />
+        </div>
+
+        <div className="mt-3.5 grid grid-cols-2 gap-2">
+          <div className="flex items-center justify-between rounded-lg bg-yes-soft px-3 py-2 text-yes">
+            <span className="text-xs font-semibold">Yes</span>
+            <span className="tabular-num text-sm font-bold">{formatCents(market.yesPrice)}</span>
+          </div>
+          <div className="flex items-center justify-between rounded-lg bg-no-soft px-3 py-2 text-no">
+            <span className="text-xs font-semibold">No</span>
+            <span className="tabular-num text-sm font-bold">
+              {formatCents(noPct / 100)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 flex items-center justify-between border-t border-border/70 pt-3 text-xs text-muted-foreground">
+        <div className="flex items-center gap-3">
+          <span className="tabular-num font-medium text-foreground/80">
+            {formatUsd(market.volume, true)} 成交
+          </span>
+          <span className="tabular-num inline-flex items-center gap-1">
+            <Users className="h-3.5 w-3.5" />
+            {market.traders.toLocaleString()}
+          </span>
+        </div>
+        <span className="tabular-num inline-flex items-center gap-1">
+          <Clock className="h-3.5 w-3.5" />
+          {market.endDate}
+        </span>
+      </div>
+    </Link>
+  );
+}

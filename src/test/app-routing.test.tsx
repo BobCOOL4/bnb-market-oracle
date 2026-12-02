@@ -14,4 +14,12 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it("matches market detail, portfolio, and create routes", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+
+    expect(router.matchRoutes("/market/bnb-1000-q1-2027").at(-1)?.routeId).toBe("/market/$id");
+    expect(router.matchRoutes("/portfolio").at(-1)?.routeId).toBe("/portfolio");
+    expect(router.matchRoutes("/create").at(-1)?.routeId).toBe("/create");
+  });
 });
