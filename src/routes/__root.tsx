@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -142,13 +143,16 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function AppShell() {
   const { theme } = useMarketStore();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
     <div className="min-h-screen bg-background text-foreground">
       <AppHeader />
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <Outlet />
+        <div key={pathname} className="animate-page-in">
+          <Outlet />
+        </div>
       </main>
-      <Toaster position="bottom-right" richColors theme={theme} />
+      <Toaster position="bottom-right" richColors closeButton duration={4500} theme={theme} />
     </div>
   );
 }

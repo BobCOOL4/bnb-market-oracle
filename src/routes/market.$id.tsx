@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
+  Activity,
   ArrowLeft,
   CheckCircle2,
   ChevronDown,
@@ -8,12 +9,15 @@ import {
   Droplets,
   ExternalLink,
   FileText,
+  SearchX,
   Timer,
   TrendingDown,
   TrendingUp,
   Users,
 } from "lucide-react";
+import { EmptyState } from "@/components/EmptyState";
 import { MarketChartAndBook } from "@/components/MarketChartAndBook";
+import { MarketDetailSkeleton } from "@/components/PageSkeletons";
 import { TradePanel } from "@/components/TradePanel";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
@@ -48,7 +52,7 @@ export const Route = createFileRoute("/market/$id")({
 
 function MarketDetailPage() {
   const { id } = Route.useParams();
-  const { markets, activities } = useMarketStore();
+  const { markets, activities, hydrated } = useMarketStore();
   const { locale, t } = useI18n();
   const [selectedSide, setSelectedSide] = useState<OutcomeSide>("YES");
   const [criteriaOpen, setCriteriaOpen] = useState(true);
@@ -80,17 +84,20 @@ function MarketDetailPage() {
 
   if (!market) {
     return (
-      <div className="mx-auto max-w-lg rounded-xl border border-border bg-card p-8 text-center">
-        <h1 className="text-xl font-bold text-foreground">{t("detail.notFoundTitle")}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {t("detail.notFoundDesc")}
-        </p>
-        <Link to="/" className="mt-5 inline-block">
-          <Button variant="outline" className="gap-1.5">
-            <ArrowLeft className="h-4 w-4" />
-            {t("detail.backHome")}
-          </Button>
-        </Link>
+      <div className="mx-auto max-w-lg">
+        <EmptyState
+          icon={SearchX}
+          title={t("detail.notFoundTitle")}
+          description={t("detail.notFoundDesc")}
+          action={
+            <Link to="/">
+              <Button variant="outline" className="gap-1.5">
+                <ArrowLeft className="h-4 w-4" />
+                {t("detail.backHome")}
+              </Button>
+            </Link>
+          }
+        />
       </div>
     );
   }
@@ -163,7 +170,9 @@ function MarketDetailPage() {
               <div>
                 <span className="text-xs text-muted-foreground">{t("detail.currentYesProb")}</span>
                 <div className="flex items-baseline gap-2">
-                  <span className="tabular-num text-3xl font-bold text-yes">{yesPct}%</span>
+                  <span className="tabular-num text-3xl font-bold tracking-tight text-yes sm:text-4xl">
+                    {yesPct}%
+                  </span>
                   <span
                     className={`tabular-num inline-flex items-center gap-0.5 text-xs font-semibold ${
                       positive ? "text-yes" : "text-no"
@@ -195,7 +204,7 @@ function MarketDetailPage() {
               type="button"
               aria-expanded={criteriaOpen}
               onClick={() => setCriteriaOpen((prev) => !prev)}
-              className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-accent/40 rounded-xl"
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl px-5 py-4 text-left transition-colors hover:bg-accent/40"
             >
               <span className="flex items-center gap-2 text-base font-semibold text-foreground">
                 <FileText className="h-4 w-4 text-primary" />
@@ -233,9 +242,13 @@ function MarketDetailPage() {
             </div>
 
             {marketActivities.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">
-                {t("detail.activityEmpty")}
-              </p>
+              <EmptyState
+                icon={Activity}
+                title={t("detail.activityEmptyTitle")}
+                description={t("detail.activityEmpty")}
+                compact
+                className="border-0 bg-transparent"
+              />
             ) : (
               <div className="divide-y divide-border/70">
                 {marketActivities.map((act) => (

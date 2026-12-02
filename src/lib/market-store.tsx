@@ -59,6 +59,8 @@ interface MarketStoreValue {
   usdtBalance: number;
   realizedPnl: number;
   claimedMarketIds: string[];
+  hydrated: boolean;
+  lastBalancePulse: number;
   theme: "light" | "dark";
   searchQuery: string;
   selectedCategory: MarketCategory;
@@ -105,6 +107,7 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
   const [claimedMarketIds, setClaimedMarketIds] = useState<string[]>([]);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [hydrated, setHydrated] = useState(false);
+  const [lastBalancePulse, setLastBalancePulse] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<MarketCategory>("all");
@@ -212,6 +215,7 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
       );
 
       setUsdtBalance((prev) => Math.max(0, Math.round((prev - amountUsdt) * 100) / 100));
+      setLastBalancePulse(Date.now());
 
       setMarkets((prev) =>
         prev.map((m) => {
@@ -311,6 +315,7 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
 
       setUsdtBalance((prev) => Math.round((prev + quote.netProceeds) * 100) / 100);
       setRealizedPnl((prev) => Math.round((prev + tradePnl) * 100) / 100);
+      setLastBalancePulse(Date.now());
 
       setPositions((prev) =>
         prev
@@ -374,6 +379,7 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
 
       setUsdtBalance((prev) => Math.round((prev + payoutUsdt) * 100) / 100);
       setRealizedPnl((prev) => Math.round((prev + profit) * 100) / 100);
+      setLastBalancePulse(Date.now());
       setPositions((prev) => prev.filter((p) => p.id !== winningPos.id));
       setClaimedMarketIds((prev) => (prev.includes(marketId) ? prev : [...prev, marketId]));
       setActivities((prev) => [
@@ -438,6 +444,8 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
       usdtBalance,
       realizedPnl,
       claimedMarketIds,
+      hydrated,
+      lastBalancePulse,
       theme,
       searchQuery,
       selectedCategory,
@@ -458,6 +466,8 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
       usdtBalance,
       realizedPnl,
       claimedMarketIds,
+      hydrated,
+      lastBalancePulse,
       theme,
       searchQuery,
       selectedCategory,

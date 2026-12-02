@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   AlertCircle,
@@ -47,6 +47,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
     usdtBalance,
     positions,
     claimedMarketIds,
+    lastBalancePulse,
     toggleWallet,
     executeBuy,
     executeSell,
@@ -57,6 +58,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
   const [mode, setMode] = useState<"BUY" | "SELL">("BUY");
   const [buyInputMode, setBuyInputMode] = useState<"AMOUNT" | "SHARES">("AMOUNT");
   const [amountInput, setAmountInput] = useState("50");
+  const [debouncedInput, setDebouncedInput] = useState("50");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [claiming, setClaiming] = useState(false);
@@ -66,6 +68,21 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
     txHash: string;
     summary: string;
   } | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedInput(amountInput);
+    }, 140);
+    return () => window.clearTimeout(timer);
+  }, [amountInput]);
+
+  const setAmountImmediate = (val: string) => {
+    setAmountInput(val);
+    setDebouncedInput(val);
+    setLastTx(null);
+  };
+
+  const isDebouncing = amountInput !== debouncedInput;
 
   const currentPosition = useMemo(
     () => positions.find((p) => p.marketId === market.id && p.side === side),
@@ -81,17 +98,19 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
 
   const numericInput = Number.parseFloat(amountInput);
   const safeNumeric = Number.isFinite(numericInput) ? numericInput : 0;
+  const numericDebounced = Number.parseFloat(debouncedInput);
+  const safeDebounced = Number.isFinite(numericDebounced) ? numericDebounced : 0;
 
   const buyQuote = useMemo(() => {
     if (buyInputMode === "SHARES") {
-      return calculateBuyBySharesQuote(safeNumeric, market.yesPrice, side, market.liquidity);
+      return calculateBuyBySharesQuote(safeDebounced, market.yesPrice, side, market.liquidity);
     }
-    return calculateBuyQuote(safeNumeric, market.yesPrice, side, market.liquidity);
-  }, [buyInputMode, safeNumeric, market.yesPrice, side, market.liquidity]);
+    return calculateBuyQuote(safeDebounced, market.yesPrice, side, market.liquidity);
+  }, [buyInputMode, safeDebounced, market.yesPrice, side, market.liquidity]);
 
   const sellQuote = useMemo(
-    () => calculateSellQuote(safeNumeric, market.yesPrice, side),
-    [safeNumeric, market.yesPrice, side],
+    () => calculateSellQuote(safeDebounced, market.yesPrice, side),
+    [safeDebounced, market.yesPrice, side],
   );
 
   const yesPrice = getSidePrice(market.yesPrice, "YES");
@@ -101,6 +120,11 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
   const displayTitle = getMarketTitle(market, locale);
 
   const requiredUsdtForBuy = buyQuote.valid ? buyQuote.amountUsdt : 0;
+  const isInsufficientBalance =
+    walletConnected &&
+    mode === "BUY" &&
+    safeNumeric > 0 &&
+    requiredUsdtForBuy > usdtBalance + 0.001;
 
   const validationError = useMemo(() => {
     if (!walletConnected) return null;
@@ -137,10 +161,10 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
     setMode(nextMode);
     setLastTx(null);
     if (nextMode === "BUY") {
-      setAmountInput("50");
+      setAmountImmediate("50");
     } else {
       const held = positions.find((p) => p.marketId === market.id && p.side === side)?.shares ?? 0;
-      setAmountInput(held > 0 ? String(Math.floor(held)) : "");
+      setAmountImmediate(held > 0 ? String(Math.floor(held)) : "");
     }
   };
 
@@ -149,9 +173,18 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
     setBuyInputMode(next);
     setLastTx(null);
     if (next === "SHARES") {
-      setAmountInput("100");
+      setAmountImmediate("100");
     } else {
-      setAmountInput("50");
+      setAmountImmediate("50");
+    }
+  };
+
+  const handleFillMaxBuy = () => {
+    if (buyInputMode === "AMOUNT") {
+      setAmountImmediate(String(Math.floor(usdtBalance * 100) / 100));
+    } else {
+      const estMaxShares = Math.floor((usdtBalance * 0.99) / Math.max(activePrice, 0.01));
+      setAmountImmediate(String(Math.max(0, estMaxShares)));
     }
   };
 
@@ -202,7 +235,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
           t("trade.toastSellSuccess", { proceeds: formatUsd(res.netProceeds) }),
           { description: t("trade.toastTxDesc", { txHash: res.txHash }) },
         );
-        setAmountInput("");
+        setAmountImmediate("");
       }
       setConfirmOpen(false);
     } catch (err) {
@@ -233,18 +266,36 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
     const claimableUsdt = winningPosition ? winningPosition.shares : 0;
 
     return (
-      <div className="rounded-xl border border-border bg-card p-5 shadow-xs space-y-4">
+      <div className="space-y-4 rounded-xl border-2 border-yes/35 bg-card p-5 shadow-sm">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
             <Award className="h-4 w-4 text-primary" />
             {t("resolved.bannerTitle")}
           </span>
+          <span className="rounded-md bg-secondary px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            {t("resolved.tradingClosed")}
+          </span>
+        </div>
+
+        <div
+          className={`flex items-center justify-between rounded-xl border px-4 py-3.5 ${
+            outcome === "YES"
+              ? "border-yes/35 bg-yes-soft/75 text-yes"
+              : "border-no/35 bg-no-soft/75 text-no"
+          }`}
+        >
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide opacity-80">
+              {t("resolved.finalOutcome")}
+            </div>
+            <div className="font-display mt-0.5 text-2xl font-bold">{outcome}</div>
+          </div>
           <span
-            className={`rounded-md px-2.5 py-1 text-xs font-bold ${
-              outcome === "YES" ? "bg-yes-soft text-yes" : "bg-no-soft text-no"
+            className={`tabular-num rounded-lg px-2.5 py-1 text-sm font-bold ${
+              outcome === "YES" ? "bg-yes text-yes-foreground" : "bg-no text-no-foreground"
             }`}
           >
-            {t("resolved.finalOutcome")}: {outcome}
+            $1.00
           </span>
         </div>
 
@@ -253,10 +304,15 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
         </p>
 
         {!walletConnected ? (
-          <Button onClick={toggleWallet} className="h-11 w-full gap-2 text-sm font-semibold">
-            <Wallet className="h-4 w-4" />
-            {t("resolved.connectToClaim")}
-          </Button>
+          <div className="space-y-3 rounded-xl border border-border bg-secondary/50 p-4">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t("trade.walletHint")}
+            </p>
+            <Button onClick={toggleWallet} className="h-12 w-full gap-2 text-sm font-semibold">
+              <Wallet className="h-4 w-4" />
+              {t("resolved.connectToClaim")}
+            </Button>
+          </div>
         ) : winningPosition && claimableUsdt > 0 ? (
           <div className="space-y-3">
             <div className="space-y-2 rounded-lg bg-secondary/60 p-3.5 text-xs">
@@ -279,7 +335,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
             <Button
               disabled={claiming}
               onClick={handleClaim}
-              className="h-11 w-full gap-2 bg-yes text-yes-foreground hover:bg-yes/90 text-sm font-semibold"
+              className="h-12 w-full gap-2 bg-yes text-yes-foreground shadow-sm hover:bg-yes/90 text-sm font-bold"
             >
               {claiming ? (
                 <>
@@ -309,7 +365,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
   }
 
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
+    <div className="rounded-xl border border-border bg-card p-4 shadow-xs sm:p-5">
       <div className="flex items-center justify-between border-b border-border pb-3">
         <div className="flex gap-1 rounded-lg bg-secondary p-1">
           {(["BUY", "SELL"] as const).map((tab) => (
@@ -317,7 +373,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
               key={tab}
               type="button"
               onClick={() => handleModeSwitch(tab)}
-              className={`rounded-md px-4 py-1.5 text-sm font-semibold transition-colors ${
+              className={`cursor-pointer rounded-md px-4 py-1.5 text-sm font-semibold transition-all duration-150 active:scale-[0.98] ${
                 mode === tab
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
@@ -334,7 +390,12 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
         <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
           <span>{t("trade.selectOutcome")}</span>
           {currentPosition && (
-            <span className="tabular-num">
+            <span
+              key={`${currentPosition.shares}-${lastBalancePulse}`}
+              className={`tabular-num rounded px-1.5 py-0.5 ${
+                lastBalancePulse > 0 ? "animate-value-flash" : ""
+              }`}
+            >
               {t("trade.holding", { side })}{" "}
               <strong className="text-foreground">
                 {currentPosition.shares.toFixed(2)}
@@ -345,14 +406,15 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
+            aria-pressed={side === "YES"}
             onClick={() => {
               onSideChange("YES");
               setLastTx(null);
             }}
-            className={`flex items-center justify-between rounded-lg border px-3.5 py-3 text-sm font-semibold transition-all duration-200 active:scale-[0.98] ${
+            className={`flex cursor-pointer items-center justify-between rounded-xl border-2 px-3.5 py-3 text-sm font-semibold transition-all duration-300 active:scale-[0.98] ${
               side === "YES"
-                ? "border-yes bg-yes text-yes-foreground shadow-xs"
-                : "border-border bg-yes-soft/60 text-yes hover:bg-yes-soft"
+                ? "border-yes bg-yes text-yes-foreground shadow-sm"
+                : "border-yes/25 bg-yes-soft/65 text-yes hover:border-yes/50 hover:bg-yes-soft"
             }`}
           >
             <span>Yes</span>
@@ -360,14 +422,15 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
           </button>
           <button
             type="button"
+            aria-pressed={side === "NO"}
             onClick={() => {
               onSideChange("NO");
               setLastTx(null);
             }}
-            className={`flex items-center justify-between rounded-lg border px-3.5 py-3 text-sm font-semibold transition-all duration-200 active:scale-[0.98] ${
+            className={`flex cursor-pointer items-center justify-between rounded-xl border-2 px-3.5 py-3 text-sm font-semibold transition-all duration-300 active:scale-[0.98] ${
               side === "NO"
-                ? "border-no bg-no text-no-foreground shadow-xs"
-                : "border-border bg-no-soft/60 text-no hover:bg-no-soft"
+                ? "border-no bg-no text-no-foreground shadow-sm"
+                : "border-no/25 bg-no-soft/65 text-no hover:border-no/50 hover:bg-no-soft"
             }`}
           >
             <span>No</span>
@@ -377,10 +440,10 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
       </div>
 
       <div
-        className={`mt-4 flex items-baseline justify-between rounded-lg border px-3.5 py-2.5 transition-colors duration-200 ${
+        className={`mt-4 flex items-center justify-between rounded-xl border px-4 py-3 transition-all duration-300 ${
           side === "YES"
-            ? "border-yes/25 bg-yes-soft/45"
-            : "border-no/25 bg-no-soft/45"
+            ? "border-yes/30 bg-yes-soft/55"
+            : "border-no/30 bg-no-soft/55"
         }`}
       >
         <div>
@@ -388,7 +451,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
             {t("trade.currentPrice", { side })}
           </div>
           <div
-            className={`tabular-num text-2xl font-bold transition-colors duration-200 ${
+            className={`tabular-num text-3xl font-bold tracking-tight transition-colors duration-300 ${
               side === "YES" ? "text-yes" : "text-no"
             }`}
           >
@@ -397,7 +460,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
         </div>
         <div className="text-right">
           <span
-            className={`tabular-num inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${
+            className={`tabular-num inline-block rounded-md px-2.5 py-1 text-xs font-bold transition-colors duration-300 ${
               side === "YES" ? "bg-yes-soft text-yes" : "bg-no-soft text-no"
             }`}
           >
@@ -415,7 +478,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
                   key={m}
                   type="button"
                   onClick={() => handleBuyInputModeSwitch(m)}
-                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                  className={`cursor-pointer rounded px-2.5 py-1 text-[11px] font-medium transition-all duration-150 ${
                     buyInputMode === m
                       ? "bg-card text-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
@@ -445,6 +508,8 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
             type="number"
             min="0"
             step="any"
+            disabled={!walletConnected}
+            aria-invalid={Boolean(validationError && walletConnected)}
             value={amountInput}
             onChange={(e) => {
               setAmountInput(e.target.value);
@@ -455,22 +520,27 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
                 ? t("trade.placeholderUsdt")
                 : t("trade.placeholderShares")
             }
-            className="tabular-num h-11 pr-16 text-base font-semibold"
+            className={`tabular-num h-12 pr-16 text-base font-semibold ${
+              validationError && walletConnected
+                ? "border-no focus-visible:border-no focus-visible:ring-no/30"
+                : ""
+            }`}
           />
           <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
             {mode === "BUY" && buyInputMode === "AMOUNT" ? "USDT" : "SHARES"}
           </span>
         </div>
 
-        <div className="mt-2 grid grid-cols-4 gap-1.5">
+        <div className="mt-2.5 grid grid-cols-4 gap-1.5">
           {mode === "BUY" ? (
             <>
               {QUICK_BUY_AMOUNTS.slice(0, 3).map((amt) => (
                 <button
                   key={amt}
                   type="button"
-                  onClick={() => setAmountInput(String((safeNumeric || 0) + amt))}
-                  className="tabular-num rounded-md border border-border bg-secondary/70 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                  disabled={!walletConnected}
+                  onClick={() => setAmountImmediate(String((safeNumeric || 0) + amt))}
+                  className="tabular-num cursor-pointer rounded-lg border border-border bg-secondary/70 py-2 text-xs font-semibold text-foreground transition-all duration-150 hover:border-primary/40 hover:bg-accent active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {buyInputMode === "AMOUNT" ? `+$${amt}` : `+${amt}`}
                 </button>
@@ -478,15 +548,8 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
               <button
                 type="button"
                 disabled={!walletConnected}
-                onClick={() => {
-                  if (buyInputMode === "AMOUNT") {
-                    setAmountInput(String(Math.floor(usdtBalance)));
-                  } else {
-                    const estMaxShares = Math.floor((usdtBalance * 0.99) / Math.max(activePrice, 0.01));
-                    setAmountInput(String(Math.max(0, estMaxShares)));
-                  }
-                }}
-                className="rounded-md border border-border bg-secondary/70 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                onClick={handleFillMaxBuy}
+                className="cursor-pointer rounded-lg border border-border bg-secondary/70 py-2 text-xs font-semibold text-foreground transition-all duration-150 hover:border-primary/40 hover:bg-accent active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t("trade.max")}
               </button>
@@ -496,16 +559,16 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
               <button
                 key={pct}
                 type="button"
-                disabled={!currentPosition}
+                disabled={!walletConnected || !currentPosition}
                 onClick={() => {
                   if (!currentPosition) return;
                   const val =
                     pct === 100
                       ? currentPosition.shares
                       : Math.round(currentPosition.shares * (pct / 100) * 100) / 100;
-                  setAmountInput(String(val));
+                  setAmountImmediate(String(val));
                 }}
-                className="tabular-num rounded-md border border-border bg-secondary/70 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                className="tabular-num cursor-pointer rounded-lg border border-border bg-secondary/70 py-2 text-xs font-semibold text-foreground transition-all duration-150 hover:border-primary/40 hover:bg-accent active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {pct}%
               </button>
@@ -514,7 +577,17 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
         </div>
       </div>
 
-      <div className="mt-4 space-y-2 rounded-lg bg-secondary/60 p-3.5 text-xs">
+      <div
+        className={`mt-4 space-y-2 rounded-xl bg-secondary/60 p-3.5 text-xs transition-opacity duration-150 ${
+          isDebouncing ? "opacity-65" : "opacity-100"
+        }`}
+      >
+        {isDebouncing && (
+          <div className="flex items-center justify-end gap-1 text-[11px] text-muted-foreground">
+            <Loader2 className="h-3 w-3 animate-spin" />
+            <span>{t("trade.updatingQuote")}</span>
+          </div>
+        )}
         {mode === "BUY" ? (
           <>
             <div className="flex items-center justify-between">
@@ -580,23 +653,46 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
       </div>
 
       {validationError && walletConnected && (
-        <div className="mt-3 flex items-center gap-1.5 text-xs text-no">
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-          <span>{validationError}</span>
+        <div className="mt-3 rounded-lg border border-no/30 bg-no-soft/60 p-3 text-xs text-no">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <p className="font-semibold">{validationError}</p>
+              {isInsufficientBalance && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-foreground/80">
+                  <span>{t("trade.insufficientGuide")}</span>
+                  {usdtBalance >= 1 && (
+                    <button
+                      type="button"
+                      onClick={handleFillMaxBuy}
+                      className="cursor-pointer rounded-md bg-card px-2 py-1 text-[11px] font-semibold text-foreground shadow-xs transition-colors hover:bg-accent"
+                    >
+                      {t("trade.useMaxBtn", { amount: formatUsd(usdtBalance) })}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
       <div className="mt-4">
         {!walletConnected ? (
-          <Button onClick={toggleWallet} className="h-11 w-full gap-2 text-sm font-semibold">
-            <Wallet className="h-4 w-4" />
-            {t("trade.connectToTrade")}
-          </Button>
+          <div className="space-y-2.5 rounded-xl border border-border bg-secondary/50 p-3.5">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t("trade.walletHint")}
+            </p>
+            <Button onClick={toggleWallet} className="h-12 w-full gap-2 text-sm font-semibold">
+              <Wallet className="h-4 w-4" />
+              {t("trade.connectToTrade")}
+            </Button>
+          </div>
         ) : (
           <Button
             disabled={!canSubmit}
             onClick={() => setConfirmOpen(true)}
-            className={`h-11 w-full text-sm font-semibold transition-colors duration-200 ${
+            className={`h-12 w-full text-sm font-bold shadow-xs transition-all duration-300 ${
               side === "YES"
                 ? "bg-yes text-yes-foreground hover:bg-yes/90"
                 : "bg-no text-no-foreground hover:bg-no/90"
@@ -617,7 +713,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
       </div>
 
       {lastTx && (
-        <div className="mt-3 rounded-lg border border-yes/30 bg-yes-soft/60 p-3 text-xs">
+        <div className="animate-value-flash mt-3 rounded-xl border border-yes/35 bg-yes-soft/65 p-3 text-xs">
           <div className="flex items-start gap-2">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-yes" />
             <div className="space-y-1">
@@ -672,6 +768,12 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
                   <span className="text-muted-foreground">{t("confirm.potentialReturn")}</span>
                   <span className="tabular-num font-bold text-yes">
                     {formatUsd(buyQuote.potentialPayout)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">{t("confirm.potentialProfit")}</span>
+                  <span className="tabular-num font-semibold text-yes">
+                    +{formatUsd(buyQuote.potentialProfit)} (+{buyQuote.roiPct.toFixed(0)}%)
                   </span>
                 </div>
               </>

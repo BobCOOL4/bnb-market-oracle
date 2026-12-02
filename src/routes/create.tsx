@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Clock, Droplets, Loader2, Sparkles } from "lucide-react";
+import { ArrowLeft, Clock, Droplets, Loader2, Sparkles, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -226,7 +226,7 @@ function CreateMarketPage() {
               max={95}
               value={initialYesPct}
               onChange={(e) => setInitialYesPct(Number(e.target.value))}
-              className="w-full accent-primary"
+              className="w-full cursor-pointer accent-primary"
             />
           </div>
 
@@ -245,9 +245,15 @@ function CreateMarketPage() {
 
           <div className="flex items-center justify-end gap-3 border-t border-border pt-4">
             {!walletConnected ? (
-              <Button type="button" onClick={toggleWallet}>
-                {t("create.connectFirst")}
-              </Button>
+              <div className="flex w-full flex-col gap-3 rounded-xl border border-border bg-secondary/50 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {t("create.walletHint")}
+                </p>
+                <Button type="button" onClick={toggleWallet} className="shrink-0 gap-2">
+                  <Wallet className="h-4 w-4" />
+                  {t("create.connectFirst")}
+                </Button>
+              </div>
             ) : (
               <Button type="submit" disabled={submitting} className="gap-2">
                 {submitting ? (

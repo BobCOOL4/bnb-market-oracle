@@ -104,12 +104,12 @@
   --border: oklch(0.905 0.009 255);
   --input: oklch(0.905 0.009 255);
   --ring: oklch(0.74 0.15 83);
-  --yes: oklch(0.56 0.165 152);
+  --yes: oklch(0.52 0.185 152);
   --yes-foreground: oklch(0.99 0 0);
-  --yes-soft: oklch(0.945 0.045 152);
-  --no: oklch(0.57 0.205 24);
+  --yes-soft: oklch(0.94 0.055 152);
+  --no: oklch(0.54 0.22 24);
   --no-foreground: oklch(0.99 0 0);
-  --no-soft: oklch(0.95 0.04 24);
+  --no-soft: oklch(0.945 0.05 24);
   --bnb: oklch(0.76 0.165 83);
   --bnb-soft: oklch(0.955 0.05 85);
   --chart-1: oklch(0.56 0.165 152);
@@ -148,12 +148,12 @@
   --border: oklch(0.285 0.018 258);
   --input: oklch(0.285 0.018 258);
   --ring: oklch(0.78 0.155 84);
-  --yes: oklch(0.67 0.17 152);
+  --yes: oklch(0.73 0.19 152);
   --yes-foreground: oklch(0.14 0.03 152);
-  --yes-soft: oklch(0.24 0.045 152);
-  --no: oklch(0.65 0.195 24);
+  --yes-soft: oklch(0.25 0.06 152);
+  --no: oklch(0.69 0.21 24);
   --no-foreground: oklch(0.99 0 0);
-  --no-soft: oklch(0.25 0.05 24);
+  --no-soft: oklch(0.26 0.065 24);
   --bnb: oklch(0.80 0.16 84);
   --bnb-soft: oklch(0.26 0.045 84);
   --chart-1: oklch(0.67 0.17 152);
@@ -191,4 +191,34 @@
 @utility tabular-num {
   font-variant-numeric: tabular-nums;
   font-family: var(--font-mono);
+}
+
+@keyframes page-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes value-flash {
+  0% {
+    background-color: color-mix(in oklab, var(--yes) 26%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--yes) 35%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@utility animate-page-in {
+  animation: page-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@utility animate-value-flash {
+  animation: value-flash 1200ms ease-out;
 }

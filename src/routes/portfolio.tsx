@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowUpRight, Loader2, Sparkles, Wallet } from "lucide-react";
+import { ArrowUpRight, Briefcase, Loader2, Sparkles, Wallet } from "lucide-react";
 import { toast } from "sonner";
+import { EmptyState } from "@/components/EmptyState";
+import { PortfolioSkeleton } from "@/components/PageSkeletons";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -59,6 +61,8 @@ function PortfolioPage() {
     walletConnected,
     usdtBalance,
     realizedPnl,
+    hydrated,
+    lastBalancePulse,
     toggleWallet,
     executeSell,
     claimWinnings,
@@ -163,16 +167,18 @@ function PortfolioPage() {
 
   if (!walletConnected) {
     return (
-      <div className="mx-auto max-w-lg rounded-xl border border-border bg-card p-8 text-center">
-        <Wallet className="mx-auto h-10 w-10 text-primary" />
-        <h1 className="mt-4 text-xl font-bold text-foreground">{t("portfolio.connectTitle")}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {t("portfolio.connectDesc")}
-        </p>
-        <Button onClick={toggleWallet} className="mt-5 gap-2">
-          <Wallet className="h-4 w-4" />
-          {t("portfolio.connectBtn")}
-        </Button>
+      <div className="mx-auto max-w-lg">
+        <EmptyState
+          icon={Wallet}
+          title={t("portfolio.connectTitle")}
+          description={t("portfolio.connectDesc")}
+          action={
+            <Button onClick={toggleWallet} className="h-11 gap-2 px-5 font-semibold">
+              <Wallet className="h-4 w-4" />
+              {t("portfolio.connectBtn")}
+            </Button>
+          }
+        />
       </div>
     );
   }
@@ -197,7 +203,12 @@ function PortfolioPage() {
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">{t("portfolio.availableUsdt")}</p>
-          <p className="tabular-num mt-1.5 text-2xl font-bold text-foreground">
+          <p
+            key={`bal-${lastBalancePulse}`}
+            className={`tabular-num mt-1.5 inline-block rounded px-1 text-2xl font-bold text-foreground ${
+              lastBalancePulse > 0 ? "animate-value-flash" : ""
+            }`}
+          >
             {formatUsd(usdtBalance)}
           </p>
         </div>
@@ -215,9 +226,10 @@ function PortfolioPage() {
         <div className="rounded-xl border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">{t("portfolio.realizedPnl")}</p>
           <p
+            key={`rpnl-${lastBalancePulse}`}
             className={`tabular-num mt-1.5 text-2xl font-bold ${
               realizedPnl >= 0 ? "text-yes" : "text-no"
-            }`}
+            } ${lastBalancePulse > 0 ? "animate-value-flash" : ""}`}
           >
             {realizedPnl >= 0 ? "+" : ""}
             {formatUsd(realizedPnl)}
@@ -236,15 +248,17 @@ function PortfolioPage() {
         </div>
 
         {enriched.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            <p className="text-base font-semibold text-foreground">{t("portfolio.emptyTitle")}</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t("portfolio.emptyDesc")}
-            </p>
-            <Link to="/" className="mt-4 inline-block">
-              <Button size="sm">{t("portfolio.browseMarkets")}</Button>
-            </Link>
-          </div>
+          <EmptyState
+            icon={Briefcase}
+            title={t("portfolio.emptyTitle")}
+            description={t("portfolio.emptyDesc")}
+            className="border-0 bg-transparent"
+            action={
+              <Link to="/">
+                <Button size="sm">{t("portfolio.browseMarkets")}</Button>
+              </Link>
+            }
+          />
         ) : (
           <div className="divide-y divide-border">
             {enriched.map((item) => {
@@ -366,9 +380,12 @@ function PortfolioPage() {
                     type="number"
                     min="0"
                     step="any"
+                    aria-invalid={Boolean(sellError)}
                     value={sellSharesInput}
                     onChange={(e) => setSellSharesInput(e.target.value)}
-                    className="tabular-num"
+                    className={`tabular-num h-11 font-semibold ${
+                      sellError ? "border-no focus-visible:border-no focus-visible:ring-no/30" : ""
+                    }`}
                   />
                   <div className="mt-2 grid grid-cols-3 gap-2">
                     {[25, 50, 100].map((pct) => (
@@ -382,7 +399,7 @@ function PortfolioPage() {
                               : Math.round(sellTarget.position.shares * (pct / 100) * 100) / 100;
                           setSellSharesInput(String(shares));
                         }}
-                        className="tabular-num rounded-md border border-border bg-secondary py-1 text-xs font-medium hover:bg-accent"
+                        className="tabular-num cursor-pointer rounded-lg border border-border bg-secondary py-1.5 text-xs font-semibold transition-all duration-150 hover:border-primary/40 hover:bg-accent active:scale-[0.97]"
                       >
                         {pct}%
                       </button>

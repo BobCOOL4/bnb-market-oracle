@@ -24,7 +24,7 @@ export function MarketCard({ market }: MarketCardProps) {
     <Link
       to="/market/$id"
       params={{ id: market.id }}
-      className="group flex flex-col justify-between rounded-xl border border-border bg-card p-4 transition-all hover:border-primary/60 hover:shadow-sm active:scale-[0.995]"
+      className="group flex flex-col justify-between rounded-xl border border-border bg-card p-4 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md active:translate-y-0 active:scale-[0.995]"
     >
       <div>
         <div className="mb-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -59,7 +59,7 @@ export function MarketCard({ market }: MarketCardProps) {
             {displayTitle}
           </h3>
           <div className="shrink-0 text-right">
-            <div className="tabular-num text-xl leading-none font-bold text-foreground">
+            <div className="tabular-num text-2xl leading-none font-bold tracking-tight text-foreground">
               {yesPct}%
             </div>
             <div className="mt-1 text-[11px] text-muted-foreground">{t("card.yesProb")}</div>
@@ -80,13 +80,13 @@ export function MarketCard({ market }: MarketCardProps) {
           </div>
         ) : (
           <div className="mt-3.5 grid grid-cols-2 gap-2">
-            <div className="flex items-center justify-between rounded-lg bg-yes-soft px-3 py-2 text-yes">
+            <div className="flex items-center justify-between rounded-lg border border-yes/20 bg-yes-soft px-3 py-2.5 text-yes transition-colors group-hover:border-yes/35">
               <span className="text-xs font-semibold">Yes</span>
-              <span className="tabular-num text-sm font-bold">{formatPrice(market.yesPrice)}</span>
+              <span className="tabular-num text-[15px] font-bold">{formatPrice(market.yesPrice)}</span>
             </div>
-            <div className="flex items-center justify-between rounded-lg bg-no-soft px-3 py-2 text-no">
+            <div className="flex items-center justify-between rounded-lg border border-no/20 bg-no-soft px-3 py-2.5 text-no transition-colors group-hover:border-no/35">
               <span className="text-xs font-semibold">No</span>
-              <span className="tabular-num text-sm font-bold">
+              <span className="tabular-num text-[15px] font-bold">
                 {formatPrice(noPct / 100)}
               </span>
             </div>

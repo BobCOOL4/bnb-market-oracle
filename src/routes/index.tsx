@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowUpDown, RotateCcw } from "lucide-react";
+import { ArrowUpDown, RotateCcw, SearchX } from "lucide-react";
+import { EmptyState } from "@/components/EmptyState";
 import { MarketCard } from "@/components/MarketCard";
+import { HomeMarketsSkeleton } from "@/components/PageSkeletons";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -40,6 +42,7 @@ export const Route = createFileRoute("/")({
 function MarketsHomePage() {
   const {
     markets,
+    hydrated,
     searchQuery,
     selectedCategory,
     setSearchQuery,
@@ -105,7 +108,10 @@ function MarketsHomePage() {
             {t("home.sortLabel")}
           </span>
           <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortKey)}>
-            <SelectTrigger className="h-9 w-44 bg-card text-sm" aria-label={t("home.sortAria")}>
+            <SelectTrigger
+              className="h-9 w-44 cursor-pointer rounded-lg bg-card text-sm transition-colors hover:border-primary/50"
+              aria-label={t("home.sortAria")}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -118,25 +124,28 @@ function MarketsHomePage() {
         </div>
       </section>
 
-      {filteredMarkets.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/60 px-6 py-16 text-center">
-          <p className="text-base font-semibold text-foreground">{t("home.emptyTitle")}</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("home.emptyDesc")}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-4 gap-1.5"
-            onClick={() => {
-              setSearchQuery("");
-              setSelectedCategory("all");
-            }}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            {t("home.resetFilters")}
-          </Button>
-        </div>
+      {!hydrated ? (
+        <HomeMarketsSkeleton />
+      ) : filteredMarkets.length === 0 ? (
+        <EmptyState
+          icon={SearchX}
+          title={t("home.emptyTitle")}
+          description={t("home.emptyDesc")}
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => {
+                setSearchQuery("");
+                setSelectedCategory("all");
+              }}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {t("home.resetFilters")}
+            </Button>
+          }
+        />
       ) : (
         <section
           aria-label={t("home.listAria")}
