@@ -1,11 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  CheckCircle2,
+  ChevronDown,
   Clock,
   Droplets,
   ExternalLink,
   FileText,
+  Timer,
   TrendingDown,
   TrendingUp,
   Users,
@@ -13,21 +16,28 @@ import {
 import { MarketChartAndBook } from "@/components/MarketChartAndBook";
 import { TradePanel } from "@/components/TradePanel";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
+import {
+  getCategoryTranslationKey,
+  getMarketRules,
+  getMarketSource,
+  getMarketTitle,
+} from "@/lib/market-data";
 import { useMarketStore } from "@/lib/market-store";
-import { formatCents, formatUsd, type OutcomeSide } from "@/lib/trading-math";
+import { formatPrice, formatUsd, type OutcomeSide } from "@/lib/trading-math";
 
 export const Route = createFileRoute("/market/$id")({
   head: () => ({
     meta: [
-      { title: "市场详情与交易 — PolyBNB" },
+      { title: "Market Detail & Trade — PolyBNB" },
       {
         name: "description",
-        content: "查看预测市场结算规则、价格走势图、模拟订单簿并执行 Yes/No 实时交易。",
+        content: "View prediction market resolution criteria, price chart, order book, and trade Yes/No shares.",
       },
-      { property: "og:title", content: "市场详情与交易 — PolyBNB" },
+      { property: "og:title", content: "Market Detail & Trade — PolyBNB" },
       {
         property: "og:description",
-        content: "查看预测市场结算规则、价格走势图、模拟订单簿并执行 Yes/No 实时交易。",
+        content: "View prediction market resolution criteria, price chart, order book, and trade Yes/No shares.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -39,7 +49,16 @@ export const Route = createFileRoute("/market/$id")({
 function MarketDetailPage() {
   const { id } = Route.useParams();
   const { markets, activities } = useMarketStore();
+  const { locale, t } = useI18n();
   const [selectedSide, setSelectedSide] = useState<OutcomeSide>("YES");
+  const [criteriaOpen, setCriteriaOpen] = useState(true);
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const market = useMemo(() => markets.find((m) => m.id === id), [markets, id]);
   const marketActivities = useMemo(
@@ -47,17 +66,29 @@ function MarketDetailPage() {
     [activities, id],
   );
 
+  const countdownText = useMemo(() => {
+    if (!market || nowMs === null) return "--";
+    if (market.status === "resolved") return t("detail.countdownEnded");
+    const target = Date.parse(`${market.endDate}T23:59:59Z`);
+    if (!Number.isFinite(target) || target <= nowMs) return t("detail.countdownEnded");
+    const diffMin = Math.floor((target - nowMs) / 60_000);
+    const days = Math.floor(diffMin / (60 * 24));
+    const hours = Math.floor((diffMin % (60 * 24)) / 60);
+    const minutes = diffMin % 60;
+    return t("detail.countdownFormat", { days, hours, minutes });
+  }, [market, nowMs, t]);
+
   if (!market) {
     return (
       <div className="mx-auto max-w-lg rounded-xl border border-border bg-card p-8 text-center">
-        <h1 className="text-xl font-bold text-foreground">未找到该预测市场</h1>
+        <h1 className="text-xl font-bold text-foreground">{t("detail.notFoundTitle")}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          该市场可能已被移除或链接地址有误。
+          {t("detail.notFoundDesc")}
         </p>
         <Link to="/" className="mt-5 inline-block">
           <Button variant="outline" className="gap-1.5">
             <ArrowLeft className="h-4 w-4" />
-            返回市场首页
+            {t("detail.backHome")}
           </Button>
         </Link>
       </div>
@@ -66,6 +97,10 @@ function MarketDetailPage() {
 
   const yesPct = Math.round(market.yesPrice * 100);
   const positive = market.change24h >= 0;
+  const isResolved = market.status === "resolved";
+  const displayTitle = getMarketTitle(market, locale);
+  const displayRules = getMarketRules(market, locale);
+  const displaySource = getMarketSource(market, locale);
 
   return (
     <div className="space-y-6">
@@ -75,7 +110,7 @@ function MarketDetailPage() {
           className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
-          返回全部市场
+          {t("detail.backAll")}
         </Link>
       </div>
 
@@ -84,29 +119,49 @@ function MarketDetailPage() {
           <section className="rounded-xl border border-border bg-card p-5 sm:p-6">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span className="rounded-md bg-secondary px-2.5 py-1 font-medium text-secondary-foreground">
-                {market.category}
+                {t(getCategoryTranslationKey(market.category))}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold ${
+                  isResolved
+                    ? "bg-yes-soft text-yes"
+                    : "bg-bnb-soft text-foreground"
+                }`}
+              >
+                {isResolved ? (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                ) : (
+                  <span className="h-1.5 w-1.5 rounded-full bg-yes" />
+                )}
+                {isResolved
+                  ? t("status.resolvedOutcome", { outcome: market.resolvedOutcome ?? "YES" })
+                  : t("status.active")}
+              </span>
+              <span className="tabular-num inline-flex items-center gap-1 rounded-md bg-secondary/70 px-2.5 py-1 font-medium text-foreground">
+                <Timer className="h-3.5 w-3.5 text-muted-foreground" />
+                {t("detail.countdownLabel")}: {countdownText}
               </span>
               <span className="tabular-num inline-flex items-center gap-1">
                 <Clock className="h-3.5 w-3.5" />
-                截止日期 {market.endDate}
+                {t("detail.endDate", { date: market.endDate })}
               </span>
               <span className="tabular-num inline-flex items-center gap-1">
                 <Droplets className="h-3.5 w-3.5" />
-                流动性 {formatUsd(market.liquidity, true)}
+                {t("detail.liquidity", { amount: formatUsd(market.liquidity, true) })}
               </span>
               <span className="tabular-num inline-flex items-center gap-1">
                 <Users className="h-3.5 w-3.5" />
-                {market.traders.toLocaleString()} 位交易者
+                {t("detail.traders", { count: market.traders.toLocaleString() })}
               </span>
             </div>
 
             <h1 className="mt-3 text-xl leading-snug font-bold text-foreground sm:text-2xl">
-              {market.title}
+              {displayTitle}
             </h1>
 
             <div className="mt-4 flex flex-wrap items-baseline gap-4 border-t border-border/70 pt-4">
               <div>
-                <span className="text-xs text-muted-foreground">当前 Yes 概率</span>
+                <span className="text-xs text-muted-foreground">{t("detail.currentYesProb")}</span>
                 <div className="flex items-baseline gap-2">
                   <span className="tabular-num text-3xl font-bold text-yes">{yesPct}%</span>
                   <span
@@ -125,7 +180,7 @@ function MarketDetailPage() {
                 </div>
               </div>
               <div className="border-l border-border pl-4">
-                <span className="text-xs text-muted-foreground">累计成交量</span>
+                <span className="text-xs text-muted-foreground">{t("detail.totalVolume")}</span>
                 <div className="tabular-num text-xl font-bold text-foreground">
                   {formatUsd(market.volume, true)}
                 </div>
@@ -135,34 +190,51 @@ function MarketDetailPage() {
 
           <MarketChartAndBook market={market} side={selectedSide} />
 
-          <section className="rounded-xl border border-border bg-card p-5">
-            <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
-              <FileText className="h-4 w-4 text-primary" />
-              结算规则与数据源
-            </h2>
-            <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">{market.rules}</p>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary/60 px-3.5 py-2.5 text-xs">
-              <span className="text-muted-foreground">
-                官方裁定来源：<strong className="text-foreground">{market.resolutionSource}</strong>
+          <section className="rounded-xl border border-border bg-card">
+            <button
+              type="button"
+              aria-expanded={criteriaOpen}
+              onClick={() => setCriteriaOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-accent/40 rounded-xl"
+            >
+              <span className="flex items-center gap-2 text-base font-semibold text-foreground">
+                <FileText className="h-4 w-4 text-primary" />
+                {t("detail.resolutionCriteria")}
               </span>
-              <span className="inline-flex items-center gap-1 font-medium text-muted-foreground">
-                BNB Chain 乐观预言机
-                <ExternalLink className="h-3 w-3" />
-              </span>
-            </div>
+              <ChevronDown
+                className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${
+                  criteriaOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+            {criteriaOpen && (
+              <div className="border-t border-border/70 px-5 pb-5 pt-3.5">
+                <p className="text-sm leading-relaxed text-muted-foreground">{displayRules}</p>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary/60 px-3.5 py-2.5 text-xs">
+                  <span className="text-muted-foreground">
+                    {t("detail.resolutionSource")}{" "}
+                    <strong className="text-foreground">{displaySource}</strong>
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-medium text-muted-foreground">
+                    {t("detail.oracleBadge")}
+                    <ExternalLink className="h-3 w-3" />
+                  </span>
+                </div>
+              </div>
+            )}
           </section>
 
           <section className="rounded-xl border border-border bg-card p-5">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-foreground">Activity 交易记录</h2>
+              <h2 className="text-base font-semibold text-foreground">{t("detail.activityTitle")}</h2>
               <span className="tabular-num text-xs text-muted-foreground">
-                共 {marketActivities.length} 笔
+                {t("detail.activityCount", { count: marketActivities.length })}
               </span>
             </div>
 
             {marketActivities.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">
-                暂无交易记录，完成右侧首笔模拟下单后将实时显示在这里。
+                {t("detail.activityEmpty")}
               </p>
             ) : (
               <div className="divide-y divide-border/70">
@@ -179,7 +251,12 @@ function MarketDetailPage() {
                             : "bg-no-soft text-no"
                         }`}
                       >
-                        {act.action === "BUY" ? "买入" : "卖出"} {act.side}
+                        {act.action === "BUY"
+                          ? t("detail.actionBuy")
+                          : act.action === "SELL"
+                            ? t("detail.actionSell")
+                            : t("detail.actionClaim")}{" "}
+                        {act.side}
                       </span>
                       <span className="tabular-num text-xs font-medium text-foreground">
                         {act.trader}
@@ -187,12 +264,16 @@ function MarketDetailPage() {
                     </div>
                     <div className="flex items-center gap-4 text-xs">
                       <span className="tabular-num font-semibold text-foreground">
-                        {act.shares.toFixed(1)} 份 @ {formatCents(act.price)}
+                        {act.shares.toFixed(1)} {t("detail.sharesUnit")} @ {formatPrice(act.price)}
                       </span>
                       <span className="tabular-num font-medium text-muted-foreground">
                         {formatUsd(act.amountUsdt)}
                       </span>
-                      <span className="text-muted-foreground">{act.timestamp}</span>
+                      <span className="text-muted-foreground">
+                        {act.minutesAgo <= 0
+                          ? t("detail.justNow")
+                          : t("detail.minutesAgo", { n: act.minutesAgo })}
+                      </span>
                     </div>
                   </div>
                 ))}

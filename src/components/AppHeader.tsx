@@ -1,6 +1,7 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Briefcase,
+  Globe,
   Moon,
   Plus,
   Search,
@@ -11,7 +12,12 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MARKET_CATEGORIES, type MarketCategory } from "@/lib/market-data";
+import { useI18n } from "@/lib/i18n";
+import {
+  getCategoryTranslationKey,
+  MARKET_CATEGORIES,
+  type MarketCategory,
+} from "@/lib/market-data";
 import { useMarketStore } from "@/lib/market-store";
 import { formatUsd } from "@/lib/trading-math";
 
@@ -30,6 +36,7 @@ export function AppHeader() {
     toggleTheme,
   } = useMarketStore();
 
+  const { locale, toggleLocale, t } = useI18n();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
@@ -50,9 +57,9 @@ export function AppHeader() {
   const handleWalletToggle = () => {
     toggleWallet();
     if (walletConnected) {
-      toast.info("已断开模拟钱包连接");
+      toast.info(t("toast.walletDisconnected"));
     } else {
-      toast.success(`已连接 BNB Chain 钱包 ${walletAddress}`);
+      toast.success(t("toast.walletConnected", { address: walletAddress }));
     }
   };
 
@@ -71,7 +78,7 @@ export function AppHeader() {
                 PolyBNB
               </span>
               <span className="ml-1.5 hidden rounded bg-bnb-soft px-1.5 py-0.5 text-[10px] font-semibold text-foreground sm:inline-block">
-                BNB Chain
+                {t("brand.chain")}
               </span>
             </div>
           </Link>
@@ -81,15 +88,15 @@ export function AppHeader() {
             <Input
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="搜索 BNB、BTC、DeFi 预测市场..."
-              aria-label="搜索预测市场"
+              placeholder={t("nav.searchPlaceholder")}
+              aria-label={t("nav.searchAria")}
               className="h-9 bg-secondary/70 pl-9 pr-8 text-sm"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                aria-label="清空搜索"
+                aria-label={t("nav.clearSearch")}
                 className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
                 <X className="h-3.5 w-3.5" />
@@ -98,7 +105,7 @@ export function AppHeader() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <Link to="/portfolio">
             <Button
               variant={pathname === "/portfolio" ? "secondary" : "ghost"}
@@ -106,9 +113,9 @@ export function AppHeader() {
               className="gap-1.5 text-sm font-medium"
             >
               <Briefcase className="h-4 w-4" />
-              <span className="hidden sm:inline">Portfolio</span>
+              <span className="hidden sm:inline">{t("nav.portfolio")}</span>
               {walletConnected && positions.length > 0 && (
-                <span className="tabular-num rounded bg-muted px-1.5 py-0.5 text-xs">
+                <span className="tabular-num rounded-full bg-primary/15 px-1.5 py-0.5 text-xs font-semibold text-foreground">
                   {positions.length}
                 </span>
               )}
@@ -122,15 +129,28 @@ export function AppHeader() {
               className="gap-1.5 text-sm font-medium"
             >
               <Plus className="h-4 w-4" />
-              <span className="hidden sm:inline">Create Market</span>
+              <span className="hidden sm:inline">{t("nav.createMarket")}</span>
             </Button>
           </Link>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={toggleLocale}
+            aria-label={t("nav.langSwitchAria")}
+            className="h-9 gap-1.5 px-2.5 text-xs font-semibold"
+          >
+            <Globe className="h-3.5 w-3.5 text-muted-foreground" />
+            <span className={locale === "en" ? "text-foreground" : "text-muted-foreground"}>EN</span>
+            <span className="text-border">/</span>
+            <span className={locale === "zh" ? "text-foreground" : "text-muted-foreground"}>中文</span>
+          </Button>
 
           <Button
             variant="ghost"
             size="icon"
             onClick={toggleTheme}
-            aria-label={theme === "dark" ? "切换浅色模式" : "切换暗色模式"}
+            aria-label={theme === "dark" ? t("nav.toggleLight") : t("nav.toggleDark")}
             className="h-9 w-9"
           >
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -152,7 +172,7 @@ export function AppHeader() {
                 <span className="tabular-num text-xs text-muted-foreground">{walletAddress}</span>
               </span>
             ) : (
-              <span>连接钱包</span>
+              <span>{t("nav.connectWallet")}</span>
             )}
           </Button>
         </div>
@@ -162,15 +182,15 @@ export function AppHeader() {
           <Input
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="搜索预测市场..."
-            aria-label="移动端搜索预测市场"
+            placeholder={t("nav.searchPlaceholderMobile")}
+            aria-label={t("nav.searchAria")}
             className="h-9 bg-secondary/70 pl-9 pr-8 text-sm"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
-              aria-label="清空搜索"
+              aria-label={t("nav.clearSearch")}
               className="absolute top-1/2 right-2.5 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             >
               <X className="h-3.5 w-3.5" />
@@ -180,7 +200,7 @@ export function AppHeader() {
       </div>
 
       <nav
-        aria-label="市场分类"
+        aria-label={t("nav.categoriesAria")}
         className="border-t border-border/70 bg-card"
       >
         <div className="mx-auto flex max-w-7xl items-center gap-1 overflow-x-auto px-4 py-1.5 sm:px-6">
@@ -197,7 +217,7 @@ export function AppHeader() {
                     : "text-muted-foreground hover:bg-accent hover:text-foreground"
                 }`}
               >
-                {category}
+                {t(getCategoryTranslationKey(category))}
               </button>
             );
           })}

@@ -97,6 +97,55 @@ export function calculateBuyQuote(
   };
 }
 
+export function calculateBuyBySharesQuote(
+  desiredShares: number,
+  yesPrice: number,
+  side: OutcomeSide,
+  liquidityUsdt: number,
+): BuyQuote {
+  const unitPrice = getSidePrice(yesPrice, side);
+  if (!Number.isFinite(desiredShares) || desiredShares <= 0) {
+    return {
+      valid: false,
+      amountUsdt: 0,
+      feeUsdt: 0,
+      netAmountUsdt: 0,
+      unitPrice,
+      avgPrice: unitPrice,
+      priceImpactPct: 0,
+      shares: 0,
+      potentialPayout: 0,
+      potentialProfit: 0,
+      roiPct: 0,
+    };
+  }
+
+  const approxNet = desiredShares * unitPrice;
+  const safeLiquidity = Math.max(liquidityUsdt, 5000);
+  const impact = Math.min(0.08, (approxNet / safeLiquidity) * 0.35);
+  const avgPrice = Math.min(0.99, unitPrice * (1 + impact));
+  const netAmountUsdt = desiredShares * avgPrice;
+  const amountUsdt = netAmountUsdt / (1 - FEE_RATE);
+  const feeUsdt = amountUsdt - netAmountUsdt;
+  const potentialPayout = desiredShares;
+  const potentialProfit = Math.max(0, potentialPayout - amountUsdt);
+  const roiPct = amountUsdt > 0 ? (potentialProfit / amountUsdt) * 100 : 0;
+
+  return {
+    valid: true,
+    amountUsdt,
+    feeUsdt,
+    netAmountUsdt,
+    unitPrice,
+    avgPrice,
+    priceImpactPct: impact * 100,
+    shares: desiredShares,
+    potentialPayout,
+    potentialProfit,
+    roiPct,
+  };
+}
+
 export function calculateSellQuote(
   sharesToSell: number,
   yesPrice: number,
@@ -189,6 +238,10 @@ export function formatUsd(value: number, compact = false): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+export function formatPrice(price: number): string {
+  return `$${clampPrice(price).toFixed(2)}`;
 }
 
 export function formatCents(price: number): string {

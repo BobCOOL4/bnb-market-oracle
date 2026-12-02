@@ -2,9 +2,11 @@ import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   AlertCircle,
+  Award,
   CheckCircle2,
   Loader2,
   ShieldCheck,
+  Sparkles,
   Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -18,12 +20,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { Market } from "@/lib/market-data";
+import { useI18n } from "@/lib/i18n";
+import { getMarketTitle, type Market } from "@/lib/market-data";
 import { useMarketStore } from "@/lib/market-store";
 import {
+  calculateBuyBySharesQuote,
   calculateBuyQuote,
   calculateSellQuote,
-  formatCents,
+  formatPrice,
   formatUsd,
   getSidePrice,
   type OutcomeSide,
@@ -42,15 +46,20 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
     walletConnected,
     usdtBalance,
     positions,
+    claimedMarketIds,
     toggleWallet,
     executeBuy,
     executeSell,
+    claimWinnings,
   } = useMarketStore();
 
+  const { locale, t } = useI18n();
   const [mode, setMode] = useState<"BUY" | "SELL">("BUY");
+  const [buyInputMode, setBuyInputMode] = useState<"AMOUNT" | "SHARES">("AMOUNT");
   const [amountInput, setAmountInput] = useState("50");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [claiming, setClaiming] = useState(false);
   const [lastTx, setLastTx] = useState<{
     action: "BUY" | "SELL";
     side: OutcomeSide;
@@ -63,13 +72,22 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
     [positions, market.id, side],
   );
 
+  const winningPosition = useMemo(() => {
+    if (market.status !== "resolved" || !market.resolvedOutcome) return undefined;
+    return positions.find(
+      (p) => p.marketId === market.id && p.side === market.resolvedOutcome,
+    );
+  }, [market.id, market.resolvedOutcome, market.status, positions]);
+
   const numericInput = Number.parseFloat(amountInput);
   const safeNumeric = Number.isFinite(numericInput) ? numericInput : 0;
 
-  const buyQuote = useMemo(
-    () => calculateBuyQuote(safeNumeric, market.yesPrice, side, market.liquidity),
-    [safeNumeric, market.yesPrice, side, market.liquidity],
-  );
+  const buyQuote = useMemo(() => {
+    if (buyInputMode === "SHARES") {
+      return calculateBuyBySharesQuote(safeNumeric, market.yesPrice, side, market.liquidity);
+    }
+    return calculateBuyQuote(safeNumeric, market.yesPrice, side, market.liquidity);
+  }, [buyInputMode, safeNumeric, market.yesPrice, side, market.liquidity]);
 
   const sellQuote = useMemo(
     () => calculateSellQuote(safeNumeric, market.yesPrice, side),
@@ -78,21 +96,40 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
 
   const yesPrice = getSidePrice(market.yesPrice, "YES");
   const noPrice = getSidePrice(market.yesPrice, "NO");
+  const activePrice = side === "YES" ? yesPrice : noPrice;
+  const activeProbPct = Math.round(activePrice * 100);
+  const displayTitle = getMarketTitle(market, locale);
+
+  const requiredUsdtForBuy = buyQuote.valid ? buyQuote.amountUsdt : 0;
 
   const validationError = useMemo(() => {
     if (!walletConnected) return null;
-    if (amountInput.trim() === "" || safeNumeric <= 0) return "请输入大于 0 的数量";
+    if (amountInput.trim() === "" || safeNumeric <= 0) {
+      return t("trade.errInvalidAmount");
+    }
     if (mode === "BUY") {
-      if (safeNumeric > usdtBalance) return `可用余额不足（当前 ${formatUsd(usdtBalance)}）`;
+      if (requiredUsdtForBuy > usdtBalance + 0.001) {
+        return t("trade.errInsufficientBalance", { balance: formatUsd(usdtBalance) });
+      }
     } else {
       const held = currentPosition?.shares ?? 0;
-      if (held <= 0) return `当前没有 ${side} 方向持仓可卖出`;
+      if (held <= 0) return t("trade.errNoPosition", { side });
       if (safeNumeric > held + 0.001) {
-        return `超出可卖份额（当前持有 ${held.toFixed(2)} 份）`;
+        return t("trade.errExceedsShares", { shares: held.toFixed(2) });
       }
     }
     return null;
-  }, [walletConnected, amountInput, safeNumeric, mode, usdtBalance, currentPosition, side]);
+  }, [
+    walletConnected,
+    amountInput,
+    safeNumeric,
+    mode,
+    requiredUsdtForBuy,
+    usdtBalance,
+    currentPosition,
+    side,
+    t,
+  ]);
 
   const canSubmit = walletConnected && !validationError && !submitting;
 
@@ -107,41 +144,169 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
     }
   };
 
+  const handleBuyInputModeSwitch = (next: "AMOUNT" | "SHARES") => {
+    if (next === buyInputMode) return;
+    setBuyInputMode(next);
+    setLastTx(null);
+    if (next === "SHARES") {
+      setAmountInput("100");
+    } else {
+      setAmountInput("50");
+    }
+  };
+
+  const mapStoreError = (err: unknown): string => {
+    const code = err instanceof Error ? err.message : "";
+    if (code === "WALLET_NOT_CONNECTED") return t("trade.errWallet");
+    if (code === "MARKET_NOT_FOUND") return t("trade.errMarketNotFound");
+    if (code === "MARKET_RESOLVED") return t("trade.errMarketResolved");
+    if (code === "INSUFFICIENT_BALANCE") {
+      return t("trade.errInsufficientBalance", { balance: formatUsd(usdtBalance) });
+    }
+    return t("trade.errGeneric");
+  };
+
   const handleConfirmTrade = async () => {
     if (!canSubmit) return;
     setSubmitting(true);
     try {
       if (mode === "BUY") {
-        const res = await executeBuy(market.id, side, safeNumeric);
+        const res = await executeBuy(market.id, side, requiredUsdtForBuy);
         setLastTx({
           action: "BUY",
           side,
           txHash: res.txHash,
-          summary: `已买入 ${res.shares.toFixed(2)} 份 ${side}（均价 ${formatCents(res.avgPrice)}）`,
+          summary: t("trade.lastTxBuy", {
+            shares: res.shares.toFixed(2),
+            side,
+            price: formatPrice(res.avgPrice),
+          }),
         });
-        toast.success(`下单成功！获得 ${res.shares.toFixed(2)} 份 ${side}`, {
-          description: `模拟交易哈希 ${res.txHash}`,
-        });
+        toast.success(
+          t("trade.toastBuySuccess", { shares: res.shares.toFixed(2), side }),
+          { description: t("trade.toastTxDesc", { txHash: res.txHash }) },
+        );
       } else {
         const res = await executeSell(market.id, side, safeNumeric);
         setLastTx({
           action: "SELL",
           side,
           txHash: res.txHash,
-          summary: `已卖出 ${safeNumeric.toFixed(2)} 份 ${side}，到账 ${formatUsd(res.netProceeds)}`,
+          summary: t("trade.lastTxSell", {
+            shares: safeNumeric.toFixed(2),
+            side,
+            proceeds: formatUsd(res.netProceeds),
+          }),
         });
-        toast.success(`卖出成功！到账 ${formatUsd(res.netProceeds)}`, {
-          description: `模拟交易哈希 ${res.txHash}`,
-        });
+        toast.success(
+          t("trade.toastSellSuccess", { proceeds: formatUsd(res.netProceeds) }),
+          { description: t("trade.toastTxDesc", { txHash: res.txHash }) },
+        );
         setAmountInput("");
       }
       setConfirmOpen(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "交易提交失败");
+      toast.error(mapStoreError(err));
     } finally {
       setSubmitting(false);
     }
   };
+
+  const handleClaim = async () => {
+    if (claiming) return;
+    setClaiming(true);
+    try {
+      const res = await claimWinnings(market.id);
+      toast.success(t("resolved.toastClaimSuccess", { amount: formatUsd(res.payoutUsdt) }), {
+        description: t("trade.toastTxDesc", { txHash: res.txHash }),
+      });
+    } catch (err) {
+      toast.error(mapStoreError(err));
+    } finally {
+      setClaiming(false);
+    }
+  };
+
+  if (market.status === "resolved" && market.resolvedOutcome) {
+    const outcome = market.resolvedOutcome;
+    const alreadyClaimed = claimedMarketIds.includes(market.id);
+    const claimableUsdt = winningPosition ? winningPosition.shares : 0;
+
+    return (
+      <div className="rounded-xl border border-border bg-card p-5 shadow-xs space-y-4">
+        <div className="flex items-center justify-between border-b border-border pb-3">
+          <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+            <Award className="h-4 w-4 text-primary" />
+            {t("resolved.bannerTitle")}
+          </span>
+          <span
+            className={`rounded-md px-2.5 py-1 text-xs font-bold ${
+              outcome === "YES" ? "bg-yes-soft text-yes" : "bg-no-soft text-no"
+            }`}
+          >
+            {t("resolved.finalOutcome")}: {outcome}
+          </span>
+        </div>
+
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          {t("resolved.desc", { outcome })}
+        </p>
+
+        {!walletConnected ? (
+          <Button onClick={toggleWallet} className="h-11 w-full gap-2 text-sm font-semibold">
+            <Wallet className="h-4 w-4" />
+            {t("resolved.connectToClaim")}
+          </Button>
+        ) : winningPosition && claimableUsdt > 0 ? (
+          <div className="space-y-3">
+            <div className="space-y-2 rounded-lg bg-secondary/60 p-3.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">
+                  {t("resolved.yourWinningShares", { outcome })}
+                </span>
+                <span className="tabular-num font-semibold text-foreground">
+                  {winningPosition.shares.toFixed(2)}
+                </span>
+              </div>
+              <div className="flex justify-between border-t border-border/80 pt-2 text-sm">
+                <span className="font-medium text-foreground">{t("resolved.claimableAmount")}</span>
+                <span className="tabular-num font-bold text-yes">
+                  {formatUsd(claimableUsdt)}
+                </span>
+              </div>
+            </div>
+
+            <Button
+              disabled={claiming}
+              onClick={handleClaim}
+              className="h-11 w-full gap-2 bg-yes text-yes-foreground hover:bg-yes/90 text-sm font-semibold"
+            >
+              {claiming ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {t("resolved.claiming")}
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-4 w-4" />
+                  {t("resolved.claimBtn", { amount: formatUsd(claimableUsdt) })}
+                </>
+              )}
+            </Button>
+          </div>
+        ) : alreadyClaimed ? (
+          <div className="flex items-center justify-center gap-2 rounded-lg border border-yes/30 bg-yes-soft/60 px-4 py-3 text-sm font-semibold text-yes">
+            <CheckCircle2 className="h-4 w-4" />
+            {t("resolved.claimedBadge")}
+          </div>
+        ) : (
+          <div className="rounded-lg bg-secondary/60 px-4 py-3 text-center text-xs text-muted-foreground">
+            {t("resolved.noWinningShares", { outcome })}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-xl border border-border bg-card p-5 shadow-xs">
@@ -158,19 +323,22 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {tab === "BUY" ? "买入" : "卖出"}
+              {tab === "BUY" ? t("trade.buy") : t("trade.sell")}
             </button>
           ))}
         </div>
-        <span className="text-xs font-medium text-muted-foreground">市价单 · BNB Chain</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("trade.marketOrder")}</span>
       </div>
 
       <div className="mt-4">
         <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
-          <span>选择预测结果</span>
+          <span>{t("trade.selectOutcome")}</span>
           {currentPosition && (
             <span className="tabular-num">
-              持有 {side}: <strong className="text-foreground">{currentPosition.shares.toFixed(2)} 份</strong>
+              {t("trade.holding", { side })}{" "}
+              <strong className="text-foreground">
+                {currentPosition.shares.toFixed(2)}
+              </strong>
             </span>
           )}
         </div>
@@ -181,14 +349,14 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
               onSideChange("YES");
               setLastTx(null);
             }}
-            className={`flex items-center justify-between rounded-lg border px-3.5 py-3 text-sm font-semibold transition-all ${
+            className={`flex items-center justify-between rounded-lg border px-3.5 py-3 text-sm font-semibold transition-all duration-200 active:scale-[0.98] ${
               side === "YES"
                 ? "border-yes bg-yes text-yes-foreground shadow-xs"
                 : "border-border bg-yes-soft/60 text-yes hover:bg-yes-soft"
             }`}
           >
             <span>Yes</span>
-            <span className="tabular-num text-base font-bold">{formatCents(yesPrice)}</span>
+            <span className="tabular-num text-base font-bold">{formatPrice(yesPrice)}</span>
           </button>
           <button
             type="button"
@@ -196,27 +364,78 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
               onSideChange("NO");
               setLastTx(null);
             }}
-            className={`flex items-center justify-between rounded-lg border px-3.5 py-3 text-sm font-semibold transition-all ${
+            className={`flex items-center justify-between rounded-lg border px-3.5 py-3 text-sm font-semibold transition-all duration-200 active:scale-[0.98] ${
               side === "NO"
                 ? "border-no bg-no text-no-foreground shadow-xs"
                 : "border-border bg-no-soft/60 text-no hover:bg-no-soft"
             }`}
           >
             <span>No</span>
-            <span className="tabular-num text-base font-bold">{formatCents(noPrice)}</span>
+            <span className="tabular-num text-base font-bold">{formatPrice(noPrice)}</span>
           </button>
         </div>
       </div>
 
+      <div
+        className={`mt-4 flex items-baseline justify-between rounded-lg border px-3.5 py-2.5 transition-colors duration-200 ${
+          side === "YES"
+            ? "border-yes/25 bg-yes-soft/45"
+            : "border-no/25 bg-no-soft/45"
+        }`}
+      >
+        <div>
+          <div className="text-[11px] font-medium text-muted-foreground">
+            {t("trade.currentPrice", { side })}
+          </div>
+          <div
+            className={`tabular-num text-2xl font-bold transition-colors duration-200 ${
+              side === "YES" ? "text-yes" : "text-no"
+            }`}
+          >
+            {formatPrice(activePrice)}
+          </div>
+        </div>
+        <div className="text-right">
+          <span
+            className={`tabular-num inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${
+              side === "YES" ? "bg-yes-soft text-yes" : "bg-no-soft text-no"
+            }`}
+          >
+            {t("trade.impliedProb", { pct: activeProbPct })}
+          </span>
+        </div>
+      </div>
+
       <div className="mt-4">
-        <div className="mb-1.5 flex items-center justify-between text-xs">
-          <label htmlFor="trade-amount" className="font-medium text-muted-foreground">
-            {mode === "BUY" ? "投入金额 (USDT)" : "卖出份额 (Shares)"}
-          </label>
+        <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+          {mode === "BUY" ? (
+            <div className="inline-flex rounded-md bg-secondary p-0.5">
+              {(["AMOUNT", "SHARES"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => handleBuyInputModeSwitch(m)}
+                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    buyInputMode === m
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {m === "AMOUNT" ? t("trade.inputModeAmount") : t("trade.inputModeShares")}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <label htmlFor="trade-amount" className="font-medium text-muted-foreground">
+              {t("trade.inputModeShares")}
+            </label>
+          )}
           <span className="tabular-num text-muted-foreground">
             {mode === "BUY"
-              ? `可用: ${walletConnected ? formatUsd(usdtBalance) : "--"}`
-              : `可卖: ${walletConnected ? (currentPosition?.shares ?? 0).toFixed(2) : "--"} 份`}
+              ? t("trade.available", { amount: walletConnected ? formatUsd(usdtBalance) : "--" })
+              : t("trade.sellable", {
+                  shares: walletConnected ? (currentPosition?.shares ?? 0).toFixed(2) : "--",
+                })}
           </span>
         </div>
 
@@ -231,11 +450,15 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
               setAmountInput(e.target.value);
               setLastTx(null);
             }}
-            placeholder={mode === "BUY" ? "输入 USDT 金额" : "输入卖出份额"}
+            placeholder={
+              mode === "BUY" && buyInputMode === "AMOUNT"
+                ? t("trade.placeholderUsdt")
+                : t("trade.placeholderShares")
+            }
             className="tabular-num h-11 pr-16 text-base font-semibold"
           />
           <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
-            {mode === "BUY" ? "USDT" : "SHARES"}
+            {mode === "BUY" && buyInputMode === "AMOUNT" ? "USDT" : "SHARES"}
           </span>
         </div>
 
@@ -249,16 +472,23 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
                   onClick={() => setAmountInput(String((safeNumeric || 0) + amt))}
                   className="tabular-num rounded-md border border-border bg-secondary/70 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
                 >
-                  +${amt}
+                  {buyInputMode === "AMOUNT" ? `+$${amt}` : `+${amt}`}
                 </button>
               ))}
               <button
                 type="button"
                 disabled={!walletConnected}
-                onClick={() => setAmountInput(String(Math.floor(usdtBalance)))}
+                onClick={() => {
+                  if (buyInputMode === "AMOUNT") {
+                    setAmountInput(String(Math.floor(usdtBalance)));
+                  } else {
+                    const estMaxShares = Math.floor((usdtBalance * 0.99) / Math.max(activePrice, 0.01));
+                    setAmountInput(String(Math.max(0, estMaxShares)));
+                  }
+                }}
                 className="rounded-md border border-border bg-secondary/70 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
               >
-                Max
+                {t("trade.max")}
               </button>
             </>
           ) : (
@@ -288,25 +518,38 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
         {mode === "BUY" ? (
           <>
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">预估成交均价</span>
+              <span className="text-muted-foreground">{t("trade.estAvgPrice")}</span>
               <span className="tabular-num font-semibold text-foreground">
-                {formatCents(buyQuote.avgPrice)}
+                {formatPrice(buyQuote.avgPrice)}
               </span>
             </div>
+            {buyInputMode === "AMOUNT" ? (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">{t("trade.estShares")}</span>
+                <span className="tabular-num font-semibold text-foreground">
+                  {buyQuote.shares.toFixed(2)}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">{t("trade.estCost")}</span>
+                <span className="tabular-num font-semibold text-foreground">
+                  {formatUsd(buyQuote.amountUsdt)}
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">预估获得份额</span>
-              <span className="tabular-num font-semibold text-foreground">
-                {buyQuote.shares.toFixed(2)} 份
+              <span className="text-muted-foreground">
+                {t("trade.priceImpact")} / {t("trade.estFee")}
               </span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">价格影响 / 手续费 (0.5%)</span>
               <span className="tabular-num text-muted-foreground">
                 {buyQuote.priceImpactPct.toFixed(2)}% / {formatUsd(buyQuote.feeUsdt)}
               </span>
             </div>
             <div className="flex items-center justify-between border-t border-border/80 pt-2">
-              <span className="font-medium text-foreground">若 {side} 胜出可获得</span>
+              <span className="font-medium text-foreground">
+                {t("trade.potentialPayout", { side })}
+              </span>
               <span className="tabular-num text-sm font-bold text-yes">
                 {formatUsd(buyQuote.potentialPayout)} (+{buyQuote.roiPct.toFixed(0)}%)
               </span>
@@ -315,19 +558,19 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
         ) : (
           <>
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">当前卖出单价</span>
+              <span className="text-muted-foreground">{t("trade.sellUnitPrice")}</span>
               <span className="tabular-num font-semibold text-foreground">
-                {formatCents(sellQuote.unitPrice)}
+                {formatPrice(sellQuote.unitPrice)}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">手续费 (0.5%)</span>
+              <span className="text-muted-foreground">{t("trade.estFee")}</span>
               <span className="tabular-num text-muted-foreground">
                 {formatUsd(sellQuote.feeUsdt)}
               </span>
             </div>
             <div className="flex items-center justify-between border-t border-border/80 pt-2">
-              <span className="font-medium text-foreground">预计实际到账</span>
+              <span className="font-medium text-foreground">{t("trade.estProceeds")}</span>
               <span className="tabular-num text-sm font-bold text-foreground">
                 {formatUsd(sellQuote.netProceeds)}
               </span>
@@ -347,13 +590,13 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
         {!walletConnected ? (
           <Button onClick={toggleWallet} className="h-11 w-full gap-2 text-sm font-semibold">
             <Wallet className="h-4 w-4" />
-            连接模拟钱包以开始交易
+            {t("trade.connectToTrade")}
           </Button>
         ) : (
           <Button
             disabled={!canSubmit}
             onClick={() => setConfirmOpen(true)}
-            className={`h-11 w-full text-sm font-semibold ${
+            className={`h-11 w-full text-sm font-semibold transition-colors duration-200 ${
               side === "YES"
                 ? "bg-yes text-yes-foreground hover:bg-yes/90"
                 : "bg-no text-no-foreground hover:bg-no/90"
@@ -362,12 +605,12 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
             {submitting ? (
               <span className="inline-flex items-center gap-2">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                正在链上确认...
+                {t("trade.confirming")}
               </span>
             ) : mode === "BUY" ? (
-              `买入 ${side} · ${safeNumeric > 0 ? formatUsd(safeNumeric) : "$0.00"}`
+              `${t("trade.buySideBtn", { side })} · ${formatUsd(requiredUsdtForBuy)}`
             ) : (
-              `卖出 ${side} · ${safeNumeric > 0 ? `${safeNumeric.toFixed(2)} 份` : "0 份"}`
+              `${t("trade.sellSideBtn", { side })} · ${safeNumeric > 0 ? safeNumeric.toFixed(2) : "0"}`
             )}
           </Button>
         )}
@@ -380,9 +623,9 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
             <div className="space-y-1">
               <p className="font-semibold text-foreground">{lastTx.summary}</p>
               <p className="tabular-num text-muted-foreground">
-                模拟 Tx: {lastTx.txHash} ·{" "}
+                Tx: {lastTx.txHash} ·{" "}
                 <Link to="/portfolio" className="font-medium text-foreground underline">
-                  查看持仓
+                  {t("trade.viewPortfolio")}
                 </Link>
               </p>
             </div>
@@ -395,34 +638,38 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-primary" />
-              确认{mode === "BUY" ? "买入" : "卖出"}订单
+              {mode === "BUY" ? t("confirm.titleBuy") : t("confirm.titleSell")}
             </DialogTitle>
-            <DialogDescription className="line-clamp-2">{market.title}</DialogDescription>
+            <DialogDescription className="line-clamp-2">{displayTitle}</DialogDescription>
           </DialogHeader>
 
           <div className="space-y-2.5 rounded-lg border border-border bg-secondary/50 p-4 text-sm">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">方向</span>
+              <span className="text-muted-foreground">{t("confirm.side")}</span>
               <span
                 className={`font-semibold ${side === "YES" ? "text-yes" : "text-no"}`}
               >
-                {mode === "BUY" ? "买入" : "卖出"} {side}
+                {mode === "BUY" ? t("trade.buy") : t("trade.sell")} {side}
               </span>
             </div>
             {mode === "BUY" ? (
               <>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">支付金额</span>
+                  <span className="text-muted-foreground">{t("confirm.payAmount")}</span>
                   <span className="tabular-num font-semibold">{formatUsd(buyQuote.amountUsdt)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">预估份额 / 均价</span>
+                  <span className="text-muted-foreground">{t("confirm.estSharesPrice")}</span>
                   <span className="tabular-num font-semibold">
-                    {buyQuote.shares.toFixed(2)} 份 @ {formatCents(buyQuote.avgPrice)}
+                    {buyQuote.shares.toFixed(2)} @ {formatPrice(buyQuote.avgPrice)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">胜出潜在回报</span>
+                  <span className="text-muted-foreground">{t("confirm.estFee")}</span>
+                  <span className="tabular-num">{formatUsd(buyQuote.feeUsdt)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">{t("confirm.potentialReturn")}</span>
                   <span className="tabular-num font-bold text-yes">
                     {formatUsd(buyQuote.potentialPayout)}
                   </span>
@@ -431,11 +678,13 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
             ) : (
               <>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">卖出份额</span>
-                  <span className="tabular-num font-semibold">{sellQuote.sharesToSell.toFixed(2)} 份</span>
+                  <span className="text-muted-foreground">{t("confirm.sellShares")}</span>
+                  <span className="tabular-num font-semibold">
+                    {sellQuote.sharesToSell.toFixed(2)}
+                  </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">预计到账</span>
+                  <span className="text-muted-foreground">{t("confirm.estReceive")}</span>
                   <span className="tabular-num font-bold text-foreground">
                     {formatUsd(sellQuote.netProceeds)}
                   </span>
@@ -443,7 +692,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
               </>
             )}
             <div className="flex justify-between border-t border-border pt-2 text-xs text-muted-foreground">
-              <span>预估 BNB Chain Gas</span>
+              <span>{t("confirm.estGas")}</span>
               <span className="tabular-num">&lt; 0.0001 BNB (~$0.03)</span>
             </div>
           </div>
@@ -454,7 +703,7 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
               disabled={submitting}
               onClick={() => setConfirmOpen(false)}
             >
-              取消
+              {t("confirm.cancel")}
             </Button>
             <Button
               disabled={submitting}
@@ -468,10 +717,10 @@ export function TradePanel({ market, side, onSideChange }: TradePanelProps) {
               {submitting ? (
                 <span className="inline-flex items-center gap-2">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  链上签名中...
+                  {t("confirm.signing")}
                 </span>
               ) : (
-                "确认并签名"
+                t("confirm.submit")
               )}
             </Button>
           </DialogFooter>

@@ -9,10 +9,11 @@ import {
   YAxis,
 } from "recharts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useI18n } from "@/lib/i18n";
 import type { Market } from "@/lib/market-data";
 import {
   buildOrderBook,
-  formatCents,
+  formatPrice,
   formatUsd,
   type OutcomeSide,
 } from "@/lib/trading-math";
@@ -23,6 +24,7 @@ interface MarketChartAndBookProps {
 }
 
 export function MarketChartAndBook({ market, side }: MarketChartAndBookProps) {
+  const { t } = useI18n();
   const [range, setRange] = useState<"ALL" | "5" | "3">("ALL");
 
   const chartData = useMemo(() => {
@@ -44,16 +46,16 @@ export function MarketChartAndBook({ market, side }: MarketChartAndBookProps) {
       <Tabs defaultValue="chart">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <TabsList>
-            <TabsTrigger value="chart">价格走势图</TabsTrigger>
-            <TabsTrigger value="orderbook">模拟订单簿 ({side})</TabsTrigger>
+            <TabsTrigger value="chart">{t("chart.tabChart")}</TabsTrigger>
+            <TabsTrigger value="orderbook">{t("chart.tabBook", { side })}</TabsTrigger>
           </TabsList>
 
           <div className="flex items-center gap-1">
             {(
               [
-                { id: "3", label: "近期" },
-                { id: "5", label: "14D" },
-                { id: "ALL", label: "全部" },
+                { id: "3", label: t("chart.rangeRecent") },
+                { id: "5", label: t("chart.range14d") },
+                { id: "ALL", label: t("chart.rangeAll") },
               ] as const
             ).map((opt) => (
               <button
@@ -97,7 +99,10 @@ export function MarketChartAndBook({ market, side }: MarketChartAndBookProps) {
                   tickLine={false}
                 />
                 <Tooltip
-                  formatter={(value: number) => [`${value}¢ (${value}%)`, `${side} 价格`]}
+                  formatter={(value: number) => [
+                    `$${(value / 100).toFixed(2)} (${value}%)`,
+                    t("chart.priceTooltip", { side }),
+                  ]}
                   contentStyle={{
                     backgroundColor: "var(--popover)",
                     borderColor: "var(--border)",
@@ -121,9 +126,9 @@ export function MarketChartAndBook({ market, side }: MarketChartAndBookProps) {
         <TabsContent value="orderbook" className="mt-0">
           <div className="space-y-1 text-xs">
             <div className="grid grid-cols-3 px-2 py-1 text-muted-foreground">
-              <span>价格 ({side})</span>
-              <span className="text-right">挂单份额</span>
-              <span className="text-right">总额 (USDT)</span>
+              <span>{t("book.priceCol", { side })}</span>
+              <span className="text-right">{t("book.sharesCol")}</span>
+              <span className="text-right">{t("book.totalCol")}</span>
             </div>
 
             <div className="space-y-1">
@@ -137,7 +142,7 @@ export function MarketChartAndBook({ market, side }: MarketChartAndBookProps) {
                     style={{ width: `${level.depthPct}%` }}
                   />
                   <span className="tabular-num relative font-semibold text-no">
-                    {formatCents(level.price)}
+                    {formatPrice(level.price)}
                   </span>
                   <span className="tabular-num relative text-right text-foreground">
                     {level.shares.toLocaleString()}
@@ -151,13 +156,13 @@ export function MarketChartAndBook({ market, side }: MarketChartAndBookProps) {
 
             <div className="flex items-center justify-between rounded-md bg-secondary/70 px-3 py-1.5 text-xs">
               <span className="text-muted-foreground">
-                中间价{" "}
+                {t("book.midPrice")}{" "}
                 <strong className="tabular-num text-foreground">
-                  {formatCents(book.midPrice)}
+                  {formatPrice(book.midPrice)}
                 </strong>
               </span>
               <span className="tabular-num text-muted-foreground">
-                价差 {book.spreadCents}¢
+                {t("book.spread", { cents: book.spreadCents })}
               </span>
             </div>
 
@@ -172,7 +177,7 @@ export function MarketChartAndBook({ market, side }: MarketChartAndBookProps) {
                     style={{ width: `${level.depthPct}%` }}
                   />
                   <span className="tabular-num relative font-semibold text-yes">
-                    {formatCents(level.price)}
+                    {formatPrice(level.price)}
                   </span>
                   <span className="tabular-num relative text-right text-foreground">
                     {level.shares.toLocaleString()}

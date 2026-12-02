@@ -1,28 +1,44 @@
 import { Link } from "@tanstack/react-router";
-import { Clock, TrendingDown, TrendingUp, Users } from "lucide-react";
-import type { Market } from "@/lib/market-data";
-import { formatCents, formatUsd } from "@/lib/trading-math";
+import { CheckCircle2, Clock, TrendingDown, TrendingUp, Users } from "lucide-react";
+import { useI18n } from "@/lib/i18n";
+import {
+  getCategoryTranslationKey,
+  getMarketTitle,
+  type Market,
+} from "@/lib/market-data";
+import { formatPrice, formatUsd } from "@/lib/trading-math";
 
 interface MarketCardProps {
   market: Market;
 }
 
 export function MarketCard({ market }: MarketCardProps) {
+  const { locale, t } = useI18n();
   const yesPct = Math.round(market.yesPrice * 100);
   const noPct = 100 - yesPct;
   const positiveChange = market.change24h >= 0;
+  const isResolved = market.status === "resolved";
+  const displayTitle = getMarketTitle(market, locale);
 
   return (
     <Link
       to="/market/$id"
       params={{ id: market.id }}
-      className="group flex flex-col justify-between rounded-xl border border-border bg-card p-4 transition-all hover:border-primary/60 hover:shadow-sm"
+      className="group flex flex-col justify-between rounded-xl border border-border bg-card p-4 transition-all hover:border-primary/60 hover:shadow-sm active:scale-[0.995]"
     >
       <div>
         <div className="mb-3 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span className="rounded-md bg-secondary px-2 py-0.5 font-medium text-secondary-foreground">
-            {market.category}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="rounded-md bg-secondary px-2 py-0.5 font-medium text-secondary-foreground">
+              {t(getCategoryTranslationKey(market.category))}
+            </span>
+            {isResolved && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-yes-soft px-2 py-0.5 font-semibold text-yes">
+                <CheckCircle2 className="h-3 w-3" />
+                {t("status.resolved")}
+              </span>
+            )}
+          </div>
           <span
             className={`tabular-num inline-flex items-center gap-0.5 font-medium ${
               positiveChange ? "text-yes" : "text-no"
@@ -40,13 +56,13 @@ export function MarketCard({ market }: MarketCardProps) {
 
         <div className="flex items-start justify-between gap-3">
           <h3 className="line-clamp-2 text-[15px] leading-snug font-semibold text-foreground transition-colors group-hover:text-primary">
-            {market.title}
+            {displayTitle}
           </h3>
           <div className="shrink-0 text-right">
             <div className="tabular-num text-xl leading-none font-bold text-foreground">
               {yesPct}%
             </div>
-            <div className="mt-1 text-[11px] text-muted-foreground">Yes 概率</div>
+            <div className="mt-1 text-[11px] text-muted-foreground">{t("card.yesProb")}</div>
           </div>
         </div>
 
@@ -57,24 +73,31 @@ export function MarketCard({ market }: MarketCardProps) {
           />
         </div>
 
-        <div className="mt-3.5 grid grid-cols-2 gap-2">
-          <div className="flex items-center justify-between rounded-lg bg-yes-soft px-3 py-2 text-yes">
-            <span className="text-xs font-semibold">Yes</span>
-            <span className="tabular-num text-sm font-bold">{formatCents(market.yesPrice)}</span>
+        {isResolved && market.resolvedOutcome ? (
+          <div className="mt-3.5 flex items-center justify-between rounded-lg border border-yes/30 bg-yes-soft/70 px-3 py-2 text-xs font-semibold text-yes">
+            <span>{t("status.resolvedOutcome", { outcome: market.resolvedOutcome })}</span>
+            <span className="tabular-num">$1.00</span>
           </div>
-          <div className="flex items-center justify-between rounded-lg bg-no-soft px-3 py-2 text-no">
-            <span className="text-xs font-semibold">No</span>
-            <span className="tabular-num text-sm font-bold">
-              {formatCents(noPct / 100)}
-            </span>
+        ) : (
+          <div className="mt-3.5 grid grid-cols-2 gap-2">
+            <div className="flex items-center justify-between rounded-lg bg-yes-soft px-3 py-2 text-yes">
+              <span className="text-xs font-semibold">Yes</span>
+              <span className="tabular-num text-sm font-bold">{formatPrice(market.yesPrice)}</span>
+            </div>
+            <div className="flex items-center justify-between rounded-lg bg-no-soft px-3 py-2 text-no">
+              <span className="text-xs font-semibold">No</span>
+              <span className="tabular-num text-sm font-bold">
+                {formatPrice(noPct / 100)}
+              </span>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       <div className="mt-4 flex items-center justify-between border-t border-border/70 pt-3 text-xs text-muted-foreground">
         <div className="flex items-center gap-3">
           <span className="tabular-num font-medium text-foreground/80">
-            {formatUsd(market.volume, true)} 成交
+            {t("card.volume", { volume: formatUsd(market.volume, true) })}
           </span>
           <span className="tabular-num inline-flex items-center gap-1">
             <Users className="h-3.5 w-3.5" />

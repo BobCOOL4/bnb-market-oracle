@@ -11,6 +11,7 @@ import {
   INITIAL_ACTIVITY,
   INITIAL_MARKETS,
   INITIAL_POSITIONS,
+  INITIAL_REALIZED_PNL,
   INITIAL_USDT_BALANCE,
   MOCK_WALLET_ADDRESS,
   type ActivityItem,
@@ -26,7 +27,7 @@ import {
   type OutcomeSide,
 } from "./trading-math";
 
-const STORAGE_KEY = "polybnb_state_v1";
+const STORAGE_KEY = "polybnb_state_v2";
 const THEME_KEY = "polybnb_theme_v1";
 
 interface PersistedState {
@@ -35,6 +36,8 @@ interface PersistedState {
   activities: ActivityItem[];
   walletConnected: boolean;
   usdtBalance: number;
+  realizedPnl: number;
+  claimedMarketIds: string[];
 }
 
 export interface CreateMarketInput {
@@ -44,6 +47,7 @@ export interface CreateMarketInput {
   initialYesPct: number;
   resolutionSource: string;
   rules: string;
+  initialLiquidity?: number;
 }
 
 interface MarketStoreValue {
@@ -53,6 +57,8 @@ interface MarketStoreValue {
   walletConnected: boolean;
   walletAddress: string;
   usdtBalance: number;
+  realizedPnl: number;
+  claimedMarketIds: string[];
   theme: "light" | "dark";
   searchQuery: string;
   selectedCategory: MarketCategory;
@@ -70,6 +76,9 @@ interface MarketStoreValue {
     side: OutcomeSide,
     sharesToSell: number,
   ) => Promise<{ txHash: string; netProceeds: number }>;
+  claimWinnings: (
+    marketId: string,
+  ) => Promise<{ txHash: string; payoutUsdt: number; shares: number }>;
   createMarket: (input: CreateMarketInput) => Promise<Market>;
 }
 
@@ -92,11 +101,13 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
   const [activities, setActivities] = useState<ActivityItem[]>(INITIAL_ACTIVITY);
   const [walletConnected, setWalletConnected] = useState(true);
   const [usdtBalance, setUsdtBalance] = useState(INITIAL_USDT_BALANCE);
+  const [realizedPnl, setRealizedPnl] = useState(INITIAL_REALIZED_PNL);
+  const [claimedMarketIds, setClaimedMarketIds] = useState<string[]>([]);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [hydrated, setHydrated] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState<MarketCategory>("全部");
+  const [selectedCategory, setSelectedCategory] = useState<MarketCategory>("all");
 
   useEffect(() => {
     try {
@@ -111,6 +122,12 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
         }
         if (typeof parsed.usdtBalance === "number") {
           setUsdtBalance(parsed.usdtBalance);
+        }
+        if (typeof parsed.realizedPnl === "number") {
+          setRealizedPnl(parsed.realizedPnl);
+        }
+        if (Array.isArray(parsed.claimedMarketIds)) {
+          setClaimedMarketIds(parsed.claimedMarketIds);
         }
       }
       const savedTheme = window.localStorage.getItem(THEME_KEY);
@@ -134,12 +151,23 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
         activities,
         walletConnected,
         usdtBalance,
+        realizedPnl,
+        claimedMarketIds,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore quota errors
     }
-  }, [hydrated, markets, positions, activities, walletConnected, usdtBalance]);
+  }, [
+    hydrated,
+    markets,
+    positions,
+    activities,
+    walletConnected,
+    usdtBalance,
+    realizedPnl,
+    claimedMarketIds,
+  ]);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
@@ -161,16 +189,19 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
   const executeBuy = useCallback(
     async (marketId: string, side: OutcomeSide, amountUsdt: number) => {
       if (!walletConnected) {
-        throw new Error("请先连接模拟钱包");
+        throw new Error("WALLET_NOT_CONNECTED");
       }
       const target = markets.find((m) => m.id === marketId);
-      if (!target) throw new Error("市场不存在");
+      if (!target) throw new Error("MARKET_NOT_FOUND");
+      if (target.status === "resolved") {
+        throw new Error("MARKET_RESOLVED");
+      }
       if (amountUsdt <= 0 || amountUsdt > usdtBalance) {
-        throw new Error("余额不足或金额无效");
+        throw new Error("INSUFFICIENT_BALANCE");
       }
 
       const quote = calculateBuyQuote(amountUsdt, target.yesPrice, side, target.liquidity);
-      if (!quote.valid) throw new Error("请输入有效的交易金额");
+      if (!quote.valid) throw new Error("INVALID_AMOUNT");
 
       await new Promise((resolve) => setTimeout(resolve, 850));
 
@@ -188,7 +219,7 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
           const nextPct = Math.round(nextYes * 100);
           const nextHistory = [
             ...m.history.slice(-11),
-            { label: "刚刚", yes: nextPct, no: 100 - nextPct },
+            { label: "Now", yes: nextPct, no: 100 - nextPct },
           ];
           return {
             ...m,
@@ -202,7 +233,7 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
 
       setPositions((prev) => {
         const existing = prev.find((p) => p.marketId === marketId && p.side === side);
-        const nowLabel = "刚刚";
+        const nowLabel = new Date().toISOString().slice(0, 16).replace("T", " ");
         if (existing) {
           const totalShares = existing.shares + quote.shares;
           const weightedAvg =
@@ -241,7 +272,7 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
           amountUsdt: Math.round(amountUsdt * 100) / 100,
           shares: Math.round(quote.shares * 100) / 100,
           price: Math.round(quote.avgPrice * 100) / 100,
-          timestamp: "刚刚",
+          minutesAgo: 0,
           txHash,
         },
         ...prev,
@@ -255,30 +286,38 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
   const executeSell = useCallback(
     async (marketId: string, side: OutcomeSide, sharesToSell: number) => {
       if (!walletConnected) {
-        throw new Error("请先连接模拟钱包");
+        throw new Error("WALLET_NOT_CONNECTED");
       }
       const target = markets.find((m) => m.id === marketId);
       const pos = positions.find((p) => p.marketId === marketId && p.side === side);
-      if (!target || !pos) throw new Error("未找到对应持仓");
+      if (!target || !pos) throw new Error("POSITION_NOT_FOUND");
+      if (target.status === "resolved") {
+        throw new Error("MARKET_RESOLVED");
+      }
       if (sharesToSell <= 0 || sharesToSell > pos.shares + 0.001) {
-        throw new Error("卖出份额超出持仓数量");
+        throw new Error("EXCEEDS_SHARES");
       }
 
       const actualShares = Math.min(sharesToSell, pos.shares);
       const quote = calculateSellQuote(actualShares, target.yesPrice, side);
-      if (!quote.valid) throw new Error("卖出数量无效");
+      if (!quote.valid) throw new Error("INVALID_AMOUNT");
 
       await new Promise((resolve) => setTimeout(resolve, 750));
 
       const txHash = randomTxHash();
+      const costBasis = actualShares * pos.avgPrice;
+      const tradePnl = quote.netProceeds - costBasis;
+      const nowLabel = new Date().toISOString().slice(0, 16).replace("T", " ");
+
       setUsdtBalance((prev) => Math.round((prev + quote.netProceeds) * 100) / 100);
+      setRealizedPnl((prev) => Math.round((prev + tradePnl) * 100) / 100);
 
       setPositions((prev) =>
         prev
           .map((p) => {
             if (p.id !== pos.id) return p;
             const remaining = Math.round((p.shares - actualShares) * 100) / 100;
-            return remaining <= 0.01 ? null : { ...p, shares: remaining, updatedAt: "刚刚" };
+            return remaining <= 0.01 ? null : { ...p, shares: remaining, updatedAt: nowLabel };
           })
           .filter((p): p is Position => p !== null),
       );
@@ -299,7 +338,7 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
           amountUsdt: Math.round(quote.netProceeds * 100) / 100,
           shares: Math.round(actualShares * 100) / 100,
           price: quote.unitPrice,
-          timestamp: "刚刚",
+          minutesAgo: 0,
           txHash,
         },
         ...prev,
@@ -310,26 +349,79 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
     [markets, positions, walletConnected],
   );
 
+  const claimWinnings = useCallback(
+    async (marketId: string) => {
+      if (!walletConnected) {
+        throw new Error("WALLET_NOT_CONNECTED");
+      }
+      const target = markets.find((m) => m.id === marketId);
+      if (!target || target.status !== "resolved" || !target.resolvedOutcome) {
+        throw new Error("MARKET_NOT_RESOLVED");
+      }
+      const winningPos = positions.find(
+        (p) => p.marketId === marketId && p.side === target.resolvedOutcome,
+      );
+      if (!winningPos || winningPos.shares <= 0) {
+        throw new Error("NO_WINNING_POSITION");
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 750));
+
+      const txHash = randomTxHash();
+      const payoutUsdt = Math.round(winningPos.shares * 100) / 100;
+      const costBasis = winningPos.shares * winningPos.avgPrice;
+      const profit = payoutUsdt - costBasis;
+
+      setUsdtBalance((prev) => Math.round((prev + payoutUsdt) * 100) / 100);
+      setRealizedPnl((prev) => Math.round((prev + profit) * 100) / 100);
+      setPositions((prev) => prev.filter((p) => p.id !== winningPos.id));
+      setClaimedMarketIds((prev) => (prev.includes(marketId) ? prev : [...prev, marketId]));
+      setActivities((prev) => [
+        {
+          id: `act-${Date.now()}`,
+          marketId,
+          trader: MOCK_WALLET_ADDRESS,
+          action: "CLAIM",
+          side: target.resolvedOutcome!,
+          amountUsdt: payoutUsdt,
+          shares: winningPos.shares,
+          price: 1.0,
+          minutesAgo: 0,
+          txHash,
+        },
+        ...prev,
+      ]);
+
+      return { txHash, payoutUsdt, shares: winningPos.shares };
+    },
+    [markets, positions, walletConnected],
+  );
+
   const createMarket = useCallback(async (input: CreateMarketInput) => {
     await new Promise((resolve) => setTimeout(resolve, 700));
     const yesPrice = clampPrice(input.initialYesPct / 100);
     const yesPct = Math.round(yesPrice * 100);
+    const liquidity =
+      input.initialLiquidity && input.initialLiquidity >= 1000
+        ? Math.round(input.initialLiquidity)
+        : 25000;
     const newMarket: Market = {
       id: `market-${Date.now().toString(36)}`,
       title: input.title.trim(),
       category: input.category,
+      status: "active",
       yesPrice,
-      volume: 1000,
-      liquidity: 25000,
+      volume: Math.round(liquidity * 0.05),
+      liquidity,
       traders: 1,
       change24h: 0,
       endDate: input.endDate,
       createdAt: new Date().toISOString().slice(0, 10),
-      resolutionSource: input.resolutionSource.trim(),
+      resolutionSource: input.resolutionSource.trim() || "BNB Chain Optimistic Oracle",
       rules: input.rules.trim(),
       history: [
-        { label: "创建", yes: yesPct, no: 100 - yesPct },
-        { label: "当前", yes: yesPct, no: 100 - yesPct },
+        { label: "Open", yes: yesPct, no: 100 - yesPct },
+        { label: "Now", yes: yesPct, no: 100 - yesPct },
       ],
     };
     setMarkets((prev) => [newMarket, ...prev]);
@@ -344,6 +436,8 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
       walletConnected,
       walletAddress: MOCK_WALLET_ADDRESS,
       usdtBalance,
+      realizedPnl,
+      claimedMarketIds,
       theme,
       searchQuery,
       selectedCategory,
@@ -353,6 +447,7 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
       toggleTheme,
       executeBuy,
       executeSell,
+      claimWinnings,
       createMarket,
     }),
     [
@@ -361,6 +456,8 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
       activities,
       walletConnected,
       usdtBalance,
+      realizedPnl,
+      claimedMarketIds,
       theme,
       searchQuery,
       selectedCategory,
@@ -368,6 +465,7 @@ export function MarketStoreProvider({ children }: { children: ReactNode }) {
       toggleTheme,
       executeBuy,
       executeSell,
+      claimWinnings,
       createMarket,
     ],
   );

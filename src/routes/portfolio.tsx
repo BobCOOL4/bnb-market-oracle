@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowUpRight, Loader2, Wallet } from "lucide-react";
+import { ArrowUpRight, Loader2, Sparkles, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,11 +12,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { Market, Position } from "@/lib/market-data";
+import { useI18n } from "@/lib/i18n";
+import { getMarketTitle, type Market, type Position } from "@/lib/market-data";
 import { useMarketStore } from "@/lib/market-store";
 import {
   calculateSellQuote,
-  formatCents,
+  formatPrice,
   formatUsd,
   getSidePrice,
 } from "@/lib/trading-math";
@@ -24,15 +25,15 @@ import {
 export const Route = createFileRoute("/portfolio")({
   head: () => ({
     meta: [
-      { title: "我的持仓 Portfolio — PolyBNB" },
+      { title: "Portfolio — PolyBNB" },
       {
         name: "description",
-        content: "查看 BNB Chain 预测市场持仓总览、盈亏明细并快速卖出持仓份额。",
+        content: "Track your BNB Chain prediction market positions, unrealized and realized P&L, and sell or claim shares.",
       },
-      { property: "og:title", content: "我的持仓 Portfolio — PolyBNB" },
+      { property: "og:title", content: "Portfolio — PolyBNB" },
       {
         property: "og:description",
-        content: "查看 BNB Chain 预测市场持仓总览、盈亏明细并快速卖出持仓份额。",
+        content: "Track your BNB Chain prediction market positions, unrealized and realized P&L, and sell or claim shares.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -57,20 +58,29 @@ function PortfolioPage() {
     positions,
     walletConnected,
     usdtBalance,
+    realizedPnl,
     toggleWallet,
     executeSell,
+    claimWinnings,
   } = useMarketStore();
 
+  const { locale, t } = useI18n();
   const [sellTarget, setSellTarget] = useState<EnrichedPosition | null>(null);
   const [sellSharesInput, setSellSharesInput] = useState("");
   const [selling, setSelling] = useState(false);
+  const [claimingId, setClaimingId] = useState<string | null>(null);
 
   const enriched = useMemo<EnrichedPosition[]>(() => {
     return positions
       .map((position) => {
         const market = markets.find((m) => m.id === position.marketId);
         if (!market) return null;
-        const currentPrice = getSidePrice(market.yesPrice, position.side);
+        const currentPrice =
+          market.status === "resolved" && market.resolvedOutcome
+            ? market.resolvedOutcome === position.side
+              ? 1.0
+              : 0.0
+            : getSidePrice(market.yesPrice, position.side);
         const costBasis = position.shares * position.avgPrice;
         const currentValue = position.shares * currentPrice;
         const pnl = currentValue - costBasis;
@@ -102,12 +112,14 @@ function PortfolioPage() {
 
   const sellError = useMemo(() => {
     if (!sellTarget) return null;
-    if (sellSharesInput.trim() === "" || safeSellShares <= 0) return "请输入大于 0 的卖出份额";
+    if (sellSharesInput.trim() === "" || safeSellShares <= 0) {
+      return t("trade.errInvalidAmount");
+    }
     if (safeSellShares > sellTarget.position.shares + 0.001) {
-      return `最多可卖出 ${sellTarget.position.shares.toFixed(2)} 份`;
+      return t("trade.errExceedsShares", { shares: sellTarget.position.shares.toFixed(2) });
     }
     return null;
-  }, [sellTarget, sellSharesInput, safeSellShares]);
+  }, [sellTarget, sellSharesInput, safeSellShares, t]);
 
   const openSellModal = (item: EnrichedPosition) => {
     setSellTarget(item);
@@ -123,14 +135,29 @@ function PortfolioPage() {
         sellTarget.position.side,
         safeSellShares,
       );
-      toast.success(`卖出成功！到账 ${formatUsd(res.netProceeds)}`, {
-        description: `模拟交易哈希 ${res.txHash}`,
+      toast.success(t("trade.toastSellSuccess", { proceeds: formatUsd(res.netProceeds) }), {
+        description: t("trade.toastTxDesc", { txHash: res.txHash }),
       });
       setSellTarget(null);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "卖出失败");
+    } catch {
+      toast.error(t("trade.errGeneric"));
     } finally {
       setSelling(false);
+    }
+  };
+
+  const handleClaim = async (marketId: string) => {
+    if (claimingId) return;
+    setClaimingId(marketId);
+    try {
+      const res = await claimWinnings(marketId);
+      toast.success(t("resolved.toastClaimSuccess", { amount: formatUsd(res.payoutUsdt) }), {
+        description: t("trade.toastTxDesc", { txHash: res.txHash }),
+      });
+    } catch {
+      toast.error(t("trade.errGeneric"));
+    } finally {
+      setClaimingId(null);
     }
   };
 
@@ -138,13 +165,13 @@ function PortfolioPage() {
     return (
       <div className="mx-auto max-w-lg rounded-xl border border-border bg-card p-8 text-center">
         <Wallet className="mx-auto h-10 w-10 text-primary" />
-        <h1 className="mt-4 text-xl font-bold text-foreground">连接钱包查看持仓</h1>
+        <h1 className="mt-4 text-xl font-bold text-foreground">{t("portfolio.connectTitle")}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          连接模拟 BNB Chain 钱包后，即可查看您的预测市场持仓、浮动盈亏并一键卖出。
+          {t("portfolio.connectDesc")}
         </p>
         <Button onClick={toggleWallet} className="mt-5 gap-2">
           <Wallet className="h-4 w-4" />
-          连接模拟钱包
+          {t("portfolio.connectBtn")}
         </Button>
       </div>
     );
@@ -154,34 +181,28 @@ function PortfolioPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-          Portfolio 持仓总览
+          {t("portfolio.title")}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          实时追踪您的 BNB Chain 预测头寸与模拟盈亏表现
+          {t("portfolio.subtitle")}
         </p>
       </div>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-border bg-card p-4">
-          <p className="text-xs text-muted-foreground">账户总资产</p>
+          <p className="text-xs text-muted-foreground">{t("portfolio.totalValue")}</p>
           <p className="tabular-num mt-1.5 text-2xl font-bold text-foreground">
             {formatUsd(summary.totalEquity)}
           </p>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
-          <p className="text-xs text-muted-foreground">可用 USDT 余额</p>
+          <p className="text-xs text-muted-foreground">{t("portfolio.availableUsdt")}</p>
           <p className="tabular-num mt-1.5 text-2xl font-bold text-foreground">
             {formatUsd(usdtBalance)}
           </p>
         </div>
         <div className="rounded-xl border border-border bg-card p-4">
-          <p className="text-xs text-muted-foreground">当前持仓市值</p>
-          <p className="tabular-num mt-1.5 text-2xl font-bold text-foreground">
-            {formatUsd(summary.positionsValue)}
-          </p>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4">
-          <p className="text-xs text-muted-foreground">未实现盈亏</p>
+          <p className="text-xs text-muted-foreground">{t("portfolio.unrealizedPnl")}</p>
           <p
             className={`tabular-num mt-1.5 text-2xl font-bold ${
               summary.totalPnl >= 0 ? "text-yes" : "text-no"
@@ -191,24 +212,37 @@ function PortfolioPage() {
             {formatUsd(summary.totalPnl)}
           </p>
         </div>
+        <div className="rounded-xl border border-border bg-card p-4">
+          <p className="text-xs text-muted-foreground">{t("portfolio.realizedPnl")}</p>
+          <p
+            className={`tabular-num mt-1.5 text-2xl font-bold ${
+              realizedPnl >= 0 ? "text-yes" : "text-no"
+            }`}
+          >
+            {realizedPnl >= 0 ? "+" : ""}
+            {formatUsd(realizedPnl)}
+          </p>
+        </div>
       </section>
 
       <section className="rounded-xl border border-border bg-card">
         <div className="flex items-center justify-between border-b border-border px-5 py-4">
-          <h2 className="text-base font-semibold text-foreground">当前持仓 ({enriched.length})</h2>
+          <h2 className="text-base font-semibold text-foreground">
+            {t("portfolio.positionsHeader", { count: enriched.length })}
+          </h2>
           <Link to="/" className="text-xs font-medium text-primary hover:underline">
-            去探索更多市场
+            {t("portfolio.exploreMore")}
           </Link>
         </div>
 
         {enriched.length === 0 ? (
           <div className="px-6 py-14 text-center">
-            <p className="text-base font-semibold text-foreground">暂无持仓</p>
+            <p className="text-base font-semibold text-foreground">{t("portfolio.emptyTitle")}</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              前往首页选择一个预测市场完成首笔买入吧。
+              {t("portfolio.emptyDesc")}
             </p>
             <Link to="/" className="mt-4 inline-block">
-              <Button size="sm">浏览市场</Button>
+              <Button size="sm">{t("portfolio.browseMarkets")}</Button>
             </Link>
           </div>
         ) : (
@@ -216,6 +250,8 @@ function PortfolioPage() {
             {enriched.map((item) => {
               const { position, market, currentPrice, currentValue, pnl, pnlPct } = item;
               const profit = pnl >= 0;
+              const isWinningClaimable =
+                market.status === "resolved" && market.resolvedOutcome === position.side;
               return (
                 <div
                   key={position.id}
@@ -237,14 +273,20 @@ function PortfolioPage() {
                         params={{ id: market.id }}
                         className="inline-flex items-center gap-1 font-semibold text-foreground hover:text-primary"
                       >
-                        <span className="line-clamp-1">{market.title}</span>
+                        <span className="line-clamp-1">{getMarketTitle(market, locale)}</span>
                         <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
                       </Link>
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      <span className="tabular-num">份额: {position.shares.toFixed(2)}</span>
-                      <span className="tabular-num">均价: {formatCents(position.avgPrice)}</span>
-                      <span className="tabular-num">现价: {formatCents(currentPrice)}</span>
+                      <span className="tabular-num">
+                        {t("portfolio.colShares")}: {position.shares.toFixed(2)}
+                      </span>
+                      <span className="tabular-num">
+                        {t("portfolio.colAvgCost")}: {formatPrice(position.avgPrice)}
+                      </span>
+                      <span className="tabular-num">
+                        {t("portfolio.colCurrentPrice")}: {formatPrice(currentPrice)}
+                      </span>
                     </div>
                   </div>
 
@@ -263,14 +305,31 @@ function PortfolioPage() {
                         {pnlPct.toFixed(1)}%)
                       </div>
                     </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => openSellModal(item)}
-                      className="shrink-0"
-                    >
-                      卖出
-                    </Button>
+                    {isWinningClaimable ? (
+                      <Button
+                        size="sm"
+                        disabled={claimingId === market.id}
+                        onClick={() => handleClaim(market.id)}
+                        className="shrink-0 gap-1.5 bg-yes text-yes-foreground hover:bg-yes/90"
+                      >
+                        {claimingId === market.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5" />
+                        )}
+                        {t("portfolio.claimBtn")}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={market.status === "resolved"}
+                        onClick={() => openSellModal(item)}
+                        className="shrink-0"
+                      >
+                        {t("portfolio.sellBtn")}
+                      </Button>
+                    )}
                   </div>
                 </div>
               );
@@ -284,18 +343,22 @@ function PortfolioPage() {
           {sellTarget && (
             <>
               <DialogHeader>
-                <DialogTitle>卖出 {sellTarget.position.side} 持仓</DialogTitle>
+                <DialogTitle>
+                  {t("portfolio.sellDialogTitle", { side: sellTarget.position.side })}
+                </DialogTitle>
                 <DialogDescription className="line-clamp-2">
-                  {sellTarget.market.title}
+                  {getMarketTitle(sellTarget.market, locale)}
                 </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-4">
                 <div>
                   <div className="mb-1.5 flex justify-between text-xs text-muted-foreground">
-                    <label htmlFor="portfolio-sell-shares">卖出份额</label>
+                    <label htmlFor="portfolio-sell-shares">{t("portfolio.sellSharesLabel")}</label>
                     <span className="tabular-num">
-                      可卖: {sellTarget.position.shares.toFixed(2)} 份
+                      {t("portfolio.sellMaxLabel", {
+                        shares: sellTarget.position.shares.toFixed(2),
+                      })}
                     </span>
                   </div>
                   <Input
@@ -330,17 +393,17 @@ function PortfolioPage() {
                 {sellQuote && (
                   <div className="space-y-1.5 rounded-lg bg-secondary/60 p-3.5 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">当前市价</span>
+                      <span className="text-muted-foreground">{t("trade.sellUnitPrice")}</span>
                       <span className="tabular-num font-semibold">
-                        {formatCents(sellQuote.unitPrice)}
+                        {formatPrice(sellQuote.unitPrice)}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-muted-foreground">手续费 (0.5%)</span>
+                      <span className="text-muted-foreground">{t("trade.estFee")}</span>
                       <span className="tabular-num">{formatUsd(sellQuote.feeUsdt)}</span>
                     </div>
                     <div className="flex justify-between border-t border-border pt-1.5 text-sm">
-                      <span className="font-medium">预计实际到账</span>
+                      <span className="font-medium">{t("trade.estProceeds")}</span>
                       <span className="tabular-num font-bold text-yes">
                         {formatUsd(sellQuote.netProceeds)}
                       </span>
@@ -357,7 +420,7 @@ function PortfolioPage() {
                   disabled={selling}
                   onClick={() => setSellTarget(null)}
                 >
-                  取消
+                  {t("confirm.cancel")}
                 </Button>
                 <Button
                   disabled={Boolean(sellError) || selling}
@@ -367,10 +430,10 @@ function PortfolioPage() {
                   {selling ? (
                     <span className="inline-flex items-center gap-2">
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      卖出确认中...
+                      {t("portfolio.sellSubmitting")}
                     </span>
                   ) : (
-                    "确认卖出"
+                    t("portfolio.sellConfirmBtn")
                   )}
                 </Button>
               </DialogFooter>

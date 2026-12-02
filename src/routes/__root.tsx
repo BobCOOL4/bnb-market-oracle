@@ -15,6 +15,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { AppHeader } from "../components/AppHeader";
 import { MarketStoreProvider, useMarketStore } from "../lib/market-store";
+import { I18nProvider } from "../lib/i18n";
 
 function NotFoundComponent() {
   return (
@@ -84,16 +85,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "PolyBNB — BNB Chain 预测市场" },
+      { title: "PolyBNB — BNB Chain Prediction Markets" },
       {
         name: "description",
-        content: "基于 BNB Chain 的链上事件预测市场 dApp，支持实时 Yes/No 交易、订单簿与持仓管理。",
+        content: "BNB Chain prediction market dApp with real-time Yes/No trading, order book depth, and portfolio management.",
       },
       { name: "author", content: "PolyBNB" },
-      { property: "og:title", content: "PolyBNB — BNB Chain 预测市场" },
+      { property: "og:title", content: "PolyBNB — BNB Chain Prediction Markets" },
       {
         property: "og:description",
-        content: "基于 BNB Chain 的链上事件预测市场 dApp，支持实时 Yes/No 交易、订单簿与持仓管理。",
+        content: "BNB Chain prediction market dApp with real-time Yes/No trading, order book depth, and portfolio management.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -157,9 +158,11 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <MarketStoreProvider>
-        <AppShell />
-      </MarketStoreProvider>
+      <I18nProvider>
+        <MarketStoreProvider>
+          <AppShell />
+        </MarketStoreProvider>
+      </I18nProvider>
     </QueryClientProvider>
   );
 }
