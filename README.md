@@ -1,48 +1,60 @@
-# Bnb Market Oracle
+OddsForge: 专为 BNB Chain 打造的极简原生预测市场  https://bnb-market-oracle.lovable.app/market/btc-150k-2026
 
-请按以下要求生成完整可运行的前端：
+💡 项目愿景
+预测市场已被验证是加密领域最有价值的方向之一——用户愿意用真实资金表达对未来事件的判断。然而，当前市场上的预测产品往往门槛过高、交互复杂、非原生适配。
 
-“帮我做一个 BNB Chain 预测市场 dApp 的前端 MVP，风格类似 Polymarket，使用 React + Tailwind + 现代组件库。需要实现以下页面和交互：
+OddsForge 是一款部署在 BNB Chain 上的初级预测市场平台。我们的核心目标是极致缩短用户从“看到事件”到“完成交易”的路径成本。V1.0 MVP 版本聚焦于打造清晰、流畅、数据驱动的交易闭环，为用户提供干净、专业、移动端友好的前端体验，并为后续接入真实链上合约与流动性池打下坚实基础。
 
-全局 Header：Logo、搜索、分类、Create Market 按钮、钱包连接状态。
+🎯 核心产品设计思路
+作为产品设计者，在 MVP 阶段，我并非盲目堆砌功能，而是深度聚焦于以下几个维度的产品逻辑：
 
-首页：市场卡片网格，支持筛选与排序，点击进入详情。
+数据优先与极简主义：
+剔除一切干扰交易的冗余社交和复杂图表，采用“金融级”的干净设计。颜色系统严格遵循金融习惯（Yes 绿 / No 红），价格数字权重最高，确保用户在最短时间内获取决策信息。
 
-市场详情页：完整标题与规则、Yes/No 切换交易面板、金额输入实时计算、假订单簿/价格图、Activity 列表。
+极致的交易反馈闭环：
+在详情页的交易面板设计中，实现“实时计算”与“即时反馈”。用户输入金额时，秒级呈现预计获得份额、潜在最大收益及预估滑点；提交时配合平滑的过渡动画、Loading 状态以及确认弹窗，降低用户的交易焦虑感。
 
-Portfolio 页面：持仓总览 + 持仓列表 + 卖出操作。
+移动端优先的交互体验：
+预测市场的高频场景往往在移动端。整个架构在响应式设计上优先保证交易按钮易于触达，搜索、筛选等复杂操作在移动端折叠为侧边抽屉（Drawer），确保小屏幕下的信息密度与可操作性。
 
-创建市场简化表单页。
+面向未来的技术解耦：
+当前 MVP 采用结构化假数据（Mock Data）进行全链路跑通，但前端组件（如钱包状态、持仓面板、交易面板）在设计之初就预留了清晰的真实 API 与智能合约对接接口，确保后续平滑过渡到链上环境。
 
-所有页面响应式，支持暗色模式切换。
+🚀 核心功能模块 (MVP 版本)
+全局导航与钱包生态：支持 BNB / USDT 余额切换显示、缩短地址展示，内置完整的连接、断开、网络状态模拟及深浅色模式（Dark Mode）持久化切换。
 
-使用假数据填充市场列表和交易记录。
+首页市场列表：支持基于事件热度、即将结束、最新上架等多维度的卡片展示；配备实时搜索、分类筛选和排序功能；提供骨架屏（Skeleton）加载体验。
 
-钱包连接使用模拟状态（可切换已连接/未连接），交易按钮有完整的 loading、disabled、成功提示状态。
+深度市场详情页（核心）：
 
-交互要流畅，重点打磨交易面板的实时反馈和确认流程。
+规则透明：可折叠的 Resolution Criteria，确保用户清晰了解结算规则与倒计时。
 
-优先完成首页 + 市场详情页的完整交互闭环，其他页面可后续补充。”
+交易面板：支持 Yes/No 无缝切换，配套简易深度可视化（买卖量水平条），支持输入金额或份额数量两种模式，并实时计算预估收益。
 
-This project was built with [Lovable](https://lovable.dev).
+数据动态：聚合 Volume、Liquidity、Open Interest 等关键数据卡片，配以轻量级价格走势图与实时 Activity 交易流水。
 
-**Live app**: https://bnb-market-oracle.lovable.app
+持仓管理 (Portfolio)：聚合总资产价值、未实现/已实现盈亏；提供持仓列表，支持一键卖出（Sell）并伴随二次确认弹窗；区分当前持仓与历史平仓记录。
 
-## Build with Lovable
+市场创建 (Create Market)：提供带有字数限制提示的问题输入、详细规则描述、结束时间选择与初始流动性设置；右侧提供实时的卡片预览功能。
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/b636f859-e76c-42be-8005-a8187d4c0f3d).
+🛠️ 技术架构与实现
+本 MVP 采用了现代化、高可维护性的前端技术栈，确保了流畅的交互体验与未来的扩展性：
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+核心框架：React (TypeScript)
 
-## Development
+样式与UI：Tailwind CSS + 组件库定制化 (基于 Shadcn/UI 设计语言)，实现高度复用的通用组件（Toast, Modal, Skeleton, EmptyState）。
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+状态管理：轻量级全局状态管理（如 Context/Zustand），统一维护钱包连接状态、用户持仓、主题切换状态，避免组件层级过深带来的数据传递冗余。
 
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
-npm run dev
-```
+路由与组件化：采用清晰的路由划分（Markets, Market Detail, Portfolio, Create），确保页面间跳转流畅无白屏。核心组件（如 MarketCard, TradePanel）高度抽象，可在后续迭代中快速复用。
+
+📈 商业与后续演进规划 (Roadmap)
+本项目是 OddsForge 的起点，后续我们将重点推进以下工作：
+
+合约层深度集成 (Q1)：对接 BNB Chain 真实钱包，完成预测份额的铸造/赎回合约对接，替换前端 Mock 数据为真实链上数据。
+
+流动性机制设计 (Q2)：引入简易 AMM 或订单簿机制，解决当前 MVP 无法完全模拟真实滑点与流动性深度的问题。
+
+增长与运营功能 (Q3)：增加市场评论、社交分享、价格预警系统，沉淀用户社群。
+
+多链与法币通道：探索跨链资产聚合，引入法币购买份额入口，降低 Web2 用户的进入门槛
